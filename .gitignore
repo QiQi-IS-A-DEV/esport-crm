@@ -1,0 +1,17 @@
+# Biến môi trường chứa mật khẩu & khóa bí mật (TUYỆT ĐỐI không đẩy lên GitHub)
+.env
+.env.local
+.env.cloud
+.env.production
+
+# Khóa SSH của AWS EC2
+*.pem
+*.ppk
+*.key
+
+# File rác hệ điều hành & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
