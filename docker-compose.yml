@@ -1,21 +1,21 @@
 # ==============================================================================
 # eSports CRM - Docker Compose (Chuẩn Cloud: Kết nối Supabase PostgreSQL)
 # Dùng chung cho cả máy Windows (dev/setup) và máy ảo AWS EC2 (deploy Cloud)
-# Gồm 3 container: server (FE + BE), worker (background jobs), redis (cache)
+# Gồm 4 container: server, worker, redis, portal (Unified Reverse Proxy Gateway)
 # ==============================================================================
 
 name: esports-crm
 
 services:
-  # 1. TWENTY SERVER: Chạy đồng thời cả Frontend (React) và Backend (NestJS API)
+  # 1. TWENTY SERVER: Chạy nội bộ Docker network (Portal Gateway điều hướng ra ngoài)
   server:
     image: twentycrm/twenty:${TAG:-latest}
     container_name: esports-crm-server
     stop_grace_period: 120s
     volumes:
       - server-local-data:/app/packages/twenty-server/.local-storage
-    ports:
-      - "${HOST_PORT:-3000}:3000"
+    expose:
+      - "3000"
     environment:
       NODE_PORT: 3000
       PG_DATABASE_URL: ${PG_DATABASE_URL}
@@ -23,7 +23,8 @@ services:
       PG_POOL_MAX_CONNECTIONS: ${PG_POOL_MAX_CONNECTIONS_SERVER:-4}
       PG_POOL_IDLE_TIMEOUT_MS: ${PG_POOL_IDLE_TIMEOUT_MS:-10000}
       PG_POOL_ALLOW_EXIT_ON_IDLE: "true"
-      SERVER_URL: ${SERVER_URL:-http://localhost:3000}
+      SERVER_URL: ${SERVER_URL:-http://localhost:8090}
+      AUTH_COOKIE_ALLOWED_ORIGINS: ${AUTH_COOKIE_ALLOWED_ORIGINS:-http://localhost:8090}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       REDIS_CACHE_PREFIX: ${REDIS_CACHE_PREFIX:-}
       DISABLE_DB_MIGRATIONS: ${DISABLE_DB_MIGRATIONS:-false}
@@ -40,6 +41,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+      start_period: 45s
     restart: unless-stopped
 
   # 2. TWENTY WORKER: Xử lý tác vụ chạy nền (Background Jobs, Workflows, đồng bộ)
@@ -55,7 +57,7 @@ services:
       PG_POOL_MAX_CONNECTIONS: ${PG_POOL_MAX_CONNECTIONS_WORKER:-2}
       PG_POOL_IDLE_TIMEOUT_MS: ${PG_POOL_IDLE_TIMEOUT_MS:-10000}
       PG_POOL_ALLOW_EXIT_ON_IDLE: "true"
-      SERVER_URL: ${SERVER_URL:-http://localhost:3000}
+      SERVER_URL: ${SERVER_URL:-http://localhost:8090}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       REDIS_CACHE_PREFIX: ${REDIS_CACHE_PREFIX:-}
       DISABLE_DB_MIGRATIONS: "true"
@@ -81,6 +83,33 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
+
+  # 4. PORTAL GATEWAY: Cổng duy nhất (Auth/RBAC/Player/TeamOps + Reverse Proxy Twenty CRM)
+  portal:
+    build:
+      context: .
+      dockerfile: docker/portal.Dockerfile
+    container_name: esports-crm-portal
+    ports:
+      - "${PORTAL_PORT:-8090}:8080"
+    environment:
+      PORTAL_PORT: 8080
+      CRM_INTERNAL_URL: http://server:3000
+      CRM_PUBLIC_URL: ${SERVER_URL:-http://localhost:8090}
+      PG_DATABASE_URL: ${PG_DATABASE_URL}
+      PG_SSL_ALLOW_SELF_SIGNED: ${PG_SSL_ALLOW_SELF_SIGNED:-true}
+      PG_POOL_MAX_CONNECTIONS_PORTAL: ${PG_POOL_MAX_CONNECTIONS_PORTAL:-2}
+      PG_POOL_IDLE_TIMEOUT_MS: ${PG_POOL_IDLE_TIMEOUT_MS:-10000}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+    depends_on:
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/portal-api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
 volumes:

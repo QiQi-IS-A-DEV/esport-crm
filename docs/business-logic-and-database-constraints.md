@@ -8,11 +8,11 @@ Tài liệu này ghi lại chi tiết các quy tắc nghiệp vụ, hàm tự đ
 
 - **Vấn đề:** Ở phiên bản mã nguồn mở tự host (**Twenty CRM Community**), tính năng *Validation Rules* trên giao diện Settings bị khóa theo gói Enterprise (`BillingEntitlementKey.VALIDATION_RULES`), đồng thời các trường dữ liệu mặc định không có tính liên kết (ví dụ nhập `Contract Start Date` và `Contract End Date` vẫn phải tự nhập tay `Contract Duration`, có thể nhập số tiền âm, hoặc chọn người đại diện không thuộc công ty đang gắn).
 - **Giải pháp:** Cài đặt trực tiếp tầng **PostgreSQL Functions, Triggers (`BEFORE INSERT OR UPDATE`) và Partial Unique Indexes** ngay trong schema dữ liệu workspace của Twenty CRM trên **Supabase PostgreSQL (`us-east-1`)**.
-- **Mã nguồn SQL lưu trữ:** [scripts/esports-business-logic.sql](../scripts/esports-business-logic.sql)
+- **Mã nguồn SQL lưu trữ:** [database/esports-business-logic.sql](../database/esports-business-logic.sql)
 - **Vị trí triển khai thực tế trên Supabase:**
   - **Database:** `postgres` (Supabase PostgreSQL Cloud, Region `us-east-1`, kết nối qua Session Pooler port `5432`).
   - **Schema đích:** `workspace_5agrwstdpuqi9zvpqnf34asqx` *(schema riêng do Twenty CRM tự sinh cho workspace `EsportsCRM`, chứa các bảng `opportunity`, `company`, `person`, `_team`, `_player`)*.
-  - **Cách đẩy lên Supabase:** Thực thi script [scripts/esports-business-logic.sql](../scripts/esports-business-logic.sql) qua kết nối `PG_DATABASE_URL` vào PostgreSQL trên Supabase.
+  - **Cách đẩy lên Supabase:** Thực thi script [database/esports-business-logic.sql](../database/esports-business-logic.sql) qua kết nối `PG_DATABASE_URL` vào PostgreSQL trên Supabase.
   - **Cách xem lại trên Supabase Dashboard để chụp ảnh minh chứng báo cáo:**
     1. Đăng nhập **Supabase Dashboard** → chọn project `esports-crm`.
     2. Vào **Database → Functions** (chọn schema `workspace_5agrwstdpuqi9zvpqnf34asqx`) → sẽ thấy 5 hàm (`fn_calc_contract_duration`, `fn_trg_esports_*`).

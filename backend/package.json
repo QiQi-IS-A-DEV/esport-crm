@@ -1,0 +1,13 @@
+{
+  "name": "esports-crm-portal-backend",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Modular Portal API & Reverse Proxy Gateway for eSports CRM",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}

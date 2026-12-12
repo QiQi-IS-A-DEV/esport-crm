@@ -1,0 +1,79 @@
+'use strict';
+
+const { ROLES } = require('../../config/env');
+const { pool, getWorkspaceMeta } = require('../../db/pool');
+const { sendJson } = require('../../utils/http');
+const { requireAuth, getAllowedTeamIds } = require('../../utils/scope');
+
+async function handleRoleAlerts(req, res) {
+  const sess = await requireAuth(req, res);
+  if (!sess) return;
+
+  const ws = await getWorkspaceMeta();
+  const schema = ws.databaseSchema;
+  const alerts = [];
+
+  if (sess.roleLabel === ROLES.ADMIN) {
+    const r = await pool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM public.portal_role_requests WHERE status = 'PENDING') AS pending_roles,
+        (SELECT COUNT(*)::int FROM public.portal_team_applications WHERE status = 'PENDING') AS pending_apps,
+        (SELECT COUNT(*)::int FROM "${schema}".opportunity WHERE "deletedAt" IS NULL AND "ownerId" IS NULL) AS unassigned_opps
+    `);
+    const row = r.rows[0];
+    if (row.pending_roles > 0) alerts.push({ type: 'ROLE_REQUESTS', count: row.pending_roles, message: `${row.pending_roles} yêu cầu duyệt Role đang chờ xử lý.` });
+    if (row.pending_apps > 0) alerts.push({ type: 'TEAM_APPLICATIONS', count: row.pending_apps, message: `${row.pending_apps} đơn xin gia nhập đội đang chờ.` });
+    if (row.unassigned_opps > 0) alerts.push({ type: 'UNASSIGNED_OPPS', count: row.unassigned_opps, message: `${row.unassigned_opps} cơ hội chưa có nhân viên phụ trách.` });
+  } else if (sess.roleLabel === ROLES.TEAM_OPS) {
+    const allowed = await getAllowedTeamIds(sess);
+    if (allowed.length > 0) {
+      const r = await pool.query(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.portal_team_applications WHERE team_id = ANY($1::uuid[]) AND status = 'PENDING') AS pending_apps,
+           (SELECT COUNT(*)::int FROM "${schema}"._player WHERE "teamId" = ANY($1::uuid[]) AND "deletedAt" IS NULL AND "contractEndDate" IS NOT NULL AND "contractEndDate" <= (CURRENT_DATE + INTERVAL '30 days')) AS expiring_contracts`,
+        [allowed]
+      );
+      const row = r.rows[0];
+      if (row.pending_apps > 0) alerts.push({ type: 'TEAM_APPLICATIONS', count: row.pending_apps, message: `${row.pending_apps} đơn gia nhập đội cần duyệt.` });
+      if (row.expiring_contracts > 0) alerts.push({ type: 'EXPIRING_CONTRACTS', count: row.expiring_contracts, message: `${row.expiring_contracts} hợp đồng tuyển thủ sắp hết hạn trong 30 ngày.` });
+    }
+  } else if (sess.roleLabel === ROLES.PARTNERSHIP_STAFF) {
+    const r = await pool.query(
+      `SELECT COUNT(*)::int AS need_rev
+       FROM "${schema}".opportunity o
+       JOIN public.portal_opportunity_reviews rev ON rev.opportunity_id = o.id
+       WHERE o."deletedAt" IS NULL AND o."ownerId" = $1 AND rev.evaluation_status = 'NEEDS_REVISION'`,
+      [sess.memberId]
+    );
+    if (r.rows[0].need_rev > 0) {
+      alerts.push({ type: 'NEEDS_REVISION', count: r.rows[0].need_rev, message: `${r.rows[0].need_rev} cơ hội của bạn cần chỉnh sửa theo góp ý Manager.` });
+    }
+  } else if (sess.roleLabel === ROLES.PARTNERSHIP_MANAGER) {
+    const allowed = await getAllowedTeamIds(sess);
+    const r = await pool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE o."ownerId" IS NULL)::int AS unassigned,
+         COUNT(*) FILTER (WHERE COALESCE(rev.evaluation_status, 'PENDING_REVIEW') = 'PENDING_REVIEW')::int AS pending_eval
+       FROM "${schema}".opportunity o
+       LEFT JOIN public.portal_opportunity_reviews rev ON rev.opportunity_id = o.id
+       WHERE o."deletedAt" IS NULL AND (rev.team_id IS NULL OR rev.team_id = ANY($1::uuid[]))`,
+      [allowed]
+    );
+    const row = r.rows[0];
+    if (row.unassigned > 0) alerts.push({ type: 'UNASSIGNED_OPPS', count: row.unassigned, message: `${row.unassigned} cơ hội chưa phân công Partnership Staff.` });
+    if (row.pending_eval > 0) alerts.push({ type: 'PENDING_EVAL', count: row.pending_eval, message: `${row.pending_eval} cơ hội đang chờ Manager đánh giá.` });
+  } else if (sess.roleLabel === ROLES.PLAYER) {
+    const r = await pool.query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM public.portal_team_applications WHERE player_id = $1 AND status = 'PENDING') AS pending_apps,
+         (SELECT COUNT(*)::int FROM "${schema}"._player WHERE id = $1 AND "deletedAt" IS NULL AND "contractEndDate" IS NOT NULL AND "contractEndDate" <= (CURRENT_DATE + INTERVAL '30 days')) AS expiring`,
+      [sess.playerId]
+    );
+    if (r.rows[0].pending_apps > 0) alerts.push({ type: 'PENDING_APPS', count: r.rows[0].pending_apps, message: `Bạn có ${r.rows[0].pending_apps} đơn xin gia nhập đội đang chờ duyệt.` });
+    if (r.rows[0].expiring > 0) alerts.push({ type: 'CONTRACT_EXPIRING', count: 1, message: 'Hợp đồng hiện tại của bạn sắp hết hạn trong 30 ngày.' });
+  }
+
+  return sendJson(res, 200, { roleLabel: sess.roleLabel, alerts });
+}
+
+module.exports = { handleRoleAlerts };

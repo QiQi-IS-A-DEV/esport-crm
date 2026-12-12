@@ -1,0 +1,115 @@
+import { setStatus, clearStatus } from './api.js';
+
+const dialog = document.getElementById('app-modal');
+const form = document.getElementById('modal-form');
+const titleEl = document.getElementById('modal-title');
+const fieldsEl = document.getElementById('modal-fields');
+const errEl = document.getElementById('modal-error');
+const closeBtn = document.getElementById('modal-close-btn');
+const cancelBtn = document.getElementById('modal-cancel-btn');
+const submitBtn = document.getElementById('modal-submit-btn');
+
+let activeHandler = null;
+
+closeBtn.addEventListener('click', () => dialog.close());
+cancelBtn.addEventListener('click', () => dialog.close());
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  clearStatus(errEl);
+  if (!activeHandler) return;
+
+  submitBtn.disabled = true;
+  try {
+    const fd = new FormData(form);
+    const values = {};
+    for (const [k, v] of fd.entries()) {
+      if (Object.prototype.hasOwnProperty.call(values, k)) {
+        values[k] = Array.isArray(values[k]) ? [...values[k], v] : [values[k], v];
+      } else {
+        values[k] = v;
+      }
+    }
+    form.querySelectorAll('input[type="checkbox"][data-multi="true"]').forEach((cb) => {
+      const name = cb.name;
+      values[name] = Array.from(form.querySelectorAll(`input[name="${name}"]:checked`)).map((x) => x.value);
+    });
+    const ok = await activeHandler(values, (msg) => setStatus(errEl, 'error', msg));
+    if (ok !== false) dialog.close();
+  } finally {
+    submitBtn.disabled = false;
+  }
+});
+
+export function openModal({ title, fields, submitLabel = 'Lưu thay đổi', onSubmit }) {
+  titleEl.textContent = title;
+  submitBtn.textContent = submitLabel;
+  clearStatus(errEl);
+  fieldsEl.replaceChildren();
+
+  fields.forEach((f) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'field';
+    const lbl = document.createElement('label');
+    lbl.textContent = f.required ? `${f.label} *` : f.label;
+    lbl.htmlFor = `mf-${f.name}`;
+    wrap.appendChild(lbl);
+
+    if (f.type === 'select') {
+      const sel = document.createElement('select');
+      sel.id = `mf-${f.name}`;
+      sel.name = f.name;
+      if (f.required) sel.required = true;
+      (f.options || []).forEach((opt) => {
+        const o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        if (String(opt.value) === String(f.value ?? '')) o.selected = true;
+        sel.appendChild(o);
+      });
+      wrap.appendChild(sel);
+    } else if (f.type === 'checkboxes') {
+      const box = document.createElement('div');
+      box.className = 'checkbox-list';
+      const selectedSet = new Set((f.value || []).map(String));
+      (f.options || []).forEach((opt) => {
+        const item = document.createElement('label');
+        item.className = 'checkbox-item';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.name = f.name;
+        cb.value = opt.value;
+        cb.dataset.multi = 'true';
+        cb.checked = selectedSet.has(String(opt.value));
+        const sp = document.createElement('span');
+        sp.textContent = opt.label;
+        item.append(cb, sp);
+        box.appendChild(item);
+      });
+      wrap.appendChild(box);
+    } else if (f.type === 'textarea') {
+      const ta = document.createElement('textarea');
+      ta.id = `mf-${f.name}`;
+      ta.name = f.name;
+      ta.rows = 3;
+      ta.value = f.value ?? '';
+      if (f.placeholder) ta.placeholder = f.placeholder;
+      wrap.appendChild(ta);
+    } else {
+      const inp = document.createElement('input');
+      inp.id = `mf-${f.name}`;
+      inp.type = f.type || 'text';
+      inp.name = f.name;
+      inp.value = f.value ?? '';
+      if (f.required) inp.required = true;
+      if (f.placeholder) inp.placeholder = f.placeholder;
+      if (f.min !== undefined) inp.min = String(f.min);
+      if (f.max !== undefined) inp.max = String(f.max);
+      wrap.appendChild(inp);
+    }
+    fieldsEl.appendChild(wrap);
+  });
+
+  activeHandler = onSubmit;
+  dialog.showModal();
+}

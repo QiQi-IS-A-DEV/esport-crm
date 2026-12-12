@@ -1,7 +1,7 @@
 # ==============================================================================
 # eSports CRM - Docker Compose (Bản dự phòng chạy Offline với Postgres Local)
 # Chỉ dùng khi không có mạng Internet để kết nối Supabase
-# Chạy bằng: docker compose -f deploy/docker-compose.local.yml up -d
+# Chạy bằng: docker compose -f docker/docker-compose.local.yml up -d
 # ==============================================================================
 
 name: esports-crm-local
