@@ -9,6 +9,9 @@
 *.ppk
 *.key
 
+# Tài liệu ghi chú nội bộ riêng trên máy (không đẩy lên GitHub)
+docs/*.local.md
+
 # File rác hệ điều hành & IDE
 .DS_Store
 Thumbs.db
