@@ -28,46 +28,19 @@ flowchart LR
 | **Portal Frontend** | Vanilla ES Modules + CSS3 (Twenty Light Minimalist) | Giao diện Workspace theo vai trò, native `<dialog>` modals, zero `innerHTML` |
 | **Core CRM Engine** | Twenty CRM (`twentycrm/twenty:latest`, NestJS + React) | Dashboard tổng hợp, Kanban Pipeline, Custom Object Metadata (dành riêng cho Root Admin) |
 | **Database** | Supabase PostgreSQL (Session Pooler `:5432`) | Lưu trữ schema workspace Twenty (`workspace_*`), bảng nghiệp vụ `public.portal_*`, Triggers & Partial Unique Indexes |
-| **Cache & Queue** | Redis 7 Alpine (`noeviction`) | Session cache & BullMQ background job queue |
+| **Cache & Queue** | Redis 7 Alpine (`noeviction`) | Cache và hàng đợi của Twenty. Phiên Portal hiện lưu trong RAM của tiến trình Node.js |
 | **Container Runtime** | Docker Compose v2 | Điều phối 4 service: `portal`, `server`, `worker`, `redis` |
 
 ---
 
-## 2. Cấu trúc thư mục dự án
+## 2. Cấu trúc dự án
 
-```text
-esport-CRM/
-├── backend/                     # Node.js Portal API & Reverse Proxy Gateway -> [backend/README.md](backend/README.md)
-│   ├── package.json
-│   └── src/
-│       ├── server.js            # HTTP entrypoint, WebSocket upgrade & schema bootstrap
-│       ├── router.js            # Route matcher (:id params), static serving & Admin-only CRM guard
-│       ├── config/env.js        # Env config, ROLES & ENUM_OPTIONS
-│       ├── db/                  # pool.js & schema.js (DDL portal_* + initial scope seeding)
-│       ├── utils/               # crypto.js, http.js, twentyClient.js, scope.js
-│       ├── modules/             # auth/, admin/, teamops/, partnership/, player/
-│       └── proxy/twentyProxy.js # Reverse proxy giữ nguyên Host/X-Forwarded-* & nhúng CRM bar
-├── frontend/                    # Web UI phong cách Twenty CRM -> [frontend/README.md](frontend/README.md)
-│   ├── index.html
-│   ├── css/                     # theme.css, auth.css, dashboard.css, crm-bar.css
-│   └── js/                      # api.js, validation.js, modal.js, uiTable.js, auth.js, main.js, crm-bar.js, views/
-├── database/                    # SQL khởi tạo Supabase & business triggers -> [database/README.md](database/README.md)
-│   ├── supabase-init.sql
-│   └── esports-business-logic.sql
-├── docker/                      # Dockerfile & compose dự phòng offline -> [docker/README.md](docker/README.md)
-│   ├── portal.Dockerfile
-│   └── docker-compose.local.yml
-├── docs/                        # Tài liệu kiến trúc, API & vận hành -> [docs/README.md](docs/README.md)
-│   ├── architecture-and-rbac.md
-│   ├── api-reference.md
-│   ├── deployment-guide.md
-│   └── business-logic-and-database-constraints.md
-├── docker-compose.yml           # Stack chính (4 container kết nối Supabase)
-├── .env.example                 # Biến môi trường mẫu
-└── .gitignore
-```
-
----
+| Thành phần | Mã nguồn |
+| --- | --- |
+| Portal API, phân quyền và proxy | [backend/src](backend/src) |
+| Giao diện theo vai trò | [frontend](frontend) |
+| Khởi tạo PostgreSQL và quy tắc nghiệp vụ | [database](database/README.md) |
+| Đóng gói và chạy dịch vụ | [Dockerfile](docker/portal.Dockerfile) và [Docker Compose](docker-compose.yml) |
 
 ## 3. Ma trận phân quyền nhanh (5 Actors)
 
@@ -85,6 +58,8 @@ esport-CRM/
 
 ## 4. Khởi chạy nhanh (Local Development)
 
+Nếu đã cài đặt, giữ nguyên `.env` và volume. Xác nhận đúng database trước khi chạy vì Portal có thể khởi tạo bảng và dữ liệu khi khởi động.
+
 ### Yêu cầu tiên quyết
 - Docker Desktop / Docker Engine + Docker Compose v2
 - Kết nối tới Supabase PostgreSQL (**Session Pooler port `5432`**) hoặc dùng bản offline [docker/docker-compose.local.yml](docker/docker-compose.local.yml)
@@ -93,7 +68,7 @@ esport-CRM/
 
 1. Tạo file `.env` từ bản mẫu và cấu hình `ENCRYPTION_KEY` (32-byte base64) cùng `PG_DATABASE_URL`:
    ```powershell
-   Copy-Item .env.example .env
+   if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
    ```
 2. *(Chỉ chạy 1 lần khi dùng Supabase project mới)* Chạy [database/supabase-init.sql](database/supabase-init.sql) trước khi khởi động Twenty lần đầu, và áp dụng [database/esports-business-logic.sql](database/esports-business-logic.sql) sau khi workspace được khởi tạo.
 3. Build và khởi động hệ thống:
@@ -113,8 +88,4 @@ esport-CRM/
 
 - [Kiến trúc hệ thống, Bảo mật Gateway & Ma trận RBAC](docs/architecture-and-rbac.md)
 - [Đặc tả REST API Portal Gateway](docs/api-reference.md)
-- [Hướng dẫn Triển khai Local & AWS EC2 + Troubleshooting](docs/deployment-guide.md)
-- [Hướng dẫn Thao tác & Cập nhật trực tiếp trên AWS EC2](docs/aws-ec2-guide.md)
-- [Docker Operations Runbook & Take-Notes](docs/docker-operations-runbook.md)
-- [Hướng dẫn Bàn giao & Phát triển Frontend (FE Handoff)](docs/frontend-handoff.md)
-- [Thiết kế Logic nghiệp vụ & Ràng buộc dữ liệu PostgreSQL/Supabase](docs/business-logic-and-database-constraints.md)
+- [Khởi tạo database và các ràng buộc nghiệp vụ](database/README.md)

@@ -3,6 +3,8 @@
 .env.local
 .env.cloud
 .env.production
+.env.aws
+*.dump
 
 # Khóa SSH của AWS EC2
 *.pem
@@ -10,7 +12,13 @@
 *.key
 
 # Tài liệu ghi chú nội bộ riêng trên máy (không đẩy lên GitHub)
-docs/*.local.md
+/docs/*
+!/docs/api-reference.md
+!/docs/architecture-and-rbac.md
+/backend/README.md
+/frontend/README.md
+/docker/README.md
+*.local.md
 
 # File rác hệ điều hành & IDE
 .DS_Store

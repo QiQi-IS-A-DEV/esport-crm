@@ -83,7 +83,7 @@ sequenceDiagram
 
 ## 5. Lược đồ Cơ sở dữ liệu Mở rộng (`public.portal_*`)
 
-Khởi tạo tự động bởi [backend/src/db/schema.js](../backend/src/db/schema.js) khi Gateway khởi động, liên kết qua UUID với schema workspace Twenty (`workspace_5agrwstdpuqi9zvpqnf34asqx`):
+Khởi tạo tự động bởi [backend/src/db/schema.js](../backend/src/db/schema.js) khi Gateway khởi động, liên kết qua UUID với schema workspace Twenty (`workspace_*`):
 
 | Bảng | Khóa & Cột chính | Mục đích |
 | :--- | :--- | :--- |
