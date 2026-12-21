@@ -1,6 +1,5 @@
 'use strict';
 
-const crypto = require('node:crypto');
 const path = require('node:path');
 
 const CRM_INTERNAL_URL = (process.env.CRM_INTERNAL_URL || 'http://server:3000').replace(/\/+$/, '');
@@ -57,7 +56,7 @@ module.exports = {
   CRM_INTERNAL_URL,
   CRM_TARGET: new URL(CRM_INTERNAL_URL),
   CRM_PUBLIC_URL: (process.env.CRM_PUBLIC_URL || '').replace(/\/+$/, ''),
-  SESSION_SECRET: process.env.ENCRYPTION_KEY || crypto.randomBytes(32).toString('hex'),
+  SESSION_SECRET: process.env.ENCRYPTION_KEY,
   SESSION_TTL_MS: 4 * 60 * 60 * 1000,
   FRONTEND_DIR: path.resolve(__dirname, '../../../frontend'),
   ROLES,

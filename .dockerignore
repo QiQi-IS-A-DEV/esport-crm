@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.ppk
+**/*.key
+**/*.dump
+**/node_modules
+docs/

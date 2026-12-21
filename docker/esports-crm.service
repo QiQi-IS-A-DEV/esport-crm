@@ -1,0 +1,18 @@
+[Unit]
+Description=eSports CRM replica
+Wants=network-online.target
+Requires=docker.service
+After=network-online.target docker.service
+ConditionPathExists=/etc/esports-crm-replica
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/esports-crm/start-replica.py
+TimeoutStartSec=330
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

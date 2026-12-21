@@ -67,7 +67,7 @@ async function handleWhoAmI(req, res) {
     }
   }
 
-  const sess = getSession(req);
+  const sess = await getSession(req);
   if (!sess) return sendJson(res, 200, { authenticated: false });
   return sendJson(res, 200, {
     authenticated: true,
@@ -80,12 +80,12 @@ async function handleWhoAmI(req, res) {
 }
 
 async function handleMe(req, res) {
-  const sess = getSession(req);
+  const sess = await getSession(req);
   if (!sess) return sendJson(res, 200, { authenticated: false });
   if (sess.memberId) {
     const st = await pool.query(`SELECT is_active FROM public.portal_user_status WHERE workspace_member_id = $1 LIMIT 1`, [sess.memberId]);
     if (st.rows[0]?.is_active === false) {
-      destroySession(req);
+      await destroySession(req);
       return sendJson(res, 200, { authenticated: false });
     }
   }
@@ -125,7 +125,7 @@ async function handleLogin(req, res) {
     if (!verifyPassword(password, acc.password_hash)) {
       return sendJson(res, 401, { error: 'Email hoặc mật khẩu không đúng.' });
     }
-    const cookie = createSessionCookie({ email: acc.email, fullName: acc.full_name, roleLabel: ROLES.PLAYER, playerId: acc.player_id });
+    const cookie = await createSessionCookie({ email: acc.email, fullName: acc.full_name, roleLabel: ROLES.PLAYER, playerId: acc.player_id });
     await logAudit({ actorEmail: acc.email, actorRole: ROLES.PLAYER, action: 'LOGIN', targetType: 'SESSION' });
     return sendJson(
       res,
@@ -180,7 +180,7 @@ async function handleLogin(req, res) {
 
   const crmRedirectUrl = roleLabel === ROLES.ADMIN ? `/verify?loginToken=${encodeURIComponent(loginToken)}` : null;
   const assignedTeams = await getAssignedTeamsSummary(member?.member_id, roleLabel);
-  const cookie = createSessionCookie({
+  const cookie = await createSessionCookie({
     email,
     fullName,
     roleLabel,
@@ -253,7 +253,7 @@ async function handleRegister(req, res) {
     }
     await pool.query(`INSERT INTO public.portal_player_accounts (email, password_hash, full_name, player_id) VALUES ($1, $2, $3, $4)`, [email, hashPassword(password), fullName, playerId]);
     await logAudit({ actorEmail: email, actorRole: ROLES.PLAYER, action: 'REGISTER_PLAYER', targetType: 'PLAYER', targetId: playerId, details: { nickname } });
-    const cookie = createSessionCookie({ email, fullName, roleLabel: ROLES.PLAYER, playerId });
+    const cookie = await createSessionCookie({ email, fullName, roleLabel: ROLES.PLAYER, playerId });
     return sendJson(res, 201, { autoActivated: true, roleLabel: ROLES.PLAYER, email, fullName, redirectMode: 'PORTAL_DASHBOARD', enumOptions: ENUM_OPTIONS, message: 'Đăng ký Tuyển thủ thành công!' }, { 'Set-Cookie': cookie });
   }
 
@@ -299,7 +299,7 @@ async function handleRegister(req, res) {
 }
 
 async function handleChangePassword(req, res) {
-  const sess = getSession(req);
+  const sess = await getSession(req);
   if (!sess) return sendJson(res, 401, { error: 'Vui lòng đăng nhập.' });
   if (sess.roleLabel !== ROLES.PLAYER) {
     return sendJson(res, 400, { error: 'Tài khoản Workspace đổi mật khẩu trực tiếp trong phần cài đặt Twenty CRM.' });
@@ -319,8 +319,8 @@ async function handleChangePassword(req, res) {
   return sendJson(res, 200, { message: 'Đổi mật khẩu thành công!' });
 }
 
-function handleLogout(req, res) {
-  destroySession(req);
+async function handleLogout(req, res) {
+  await destroySession(req);
   setSecurityHeaders(res, true);
   res.writeHead(200, {
     'Content-Type': 'application/json; charset=utf-8',

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { FRONTEND_DIR, ROLES } = require('./config/env');
 const { MIME_TYPES, setSecurityHeaders, sendJson, checkFetchMetadata } = require('./utils/http');
-const { getSession } = require('./modules/auth/sessionStore');
+const { getSession, SessionUnavailable } = require('./modules/auth/sessionStore');
 const { handleWhoAmI, handleMe, handleLogin, handleRegister, handleLogout, handleChangePassword } = require('./modules/auth/authController');
 const { handleRoleAlerts } = require('./modules/common/alertsController');
 const { handlePlayerDashboard, handlePlayerProfileUpdate, handlePlayerApplyTeam, handleWithdrawApplication } = require('./modules/player/playerController');
@@ -15,9 +15,11 @@ const { handleListCompaniesAndPeople, handleCreateCompany, handleUpdateCompany, 
 const { handleListOpportunities, handleCreateOpportunity, handleUpdateOpportunity, handleDeleteOpportunity, handleAssignOpportunity, handleEvaluateOpportunity } = require('./modules/partnership/opportunitiesController');
 const { handleAdminData, handleAdminDecide, handleAdminUpdateUserStatus, handleAdminUpdateUserScopes, handleAdminUpdatePlayerAccountStatus } = require('./modules/admin/adminController');
 const { proxyToTwenty } = require('./proxy/twentyProxy');
+const { handleReadiness } = require('./readiness');
 
 const ROUTES = [
   ['GET', '/portal-api/healthz', (_req, res) => sendJson(res, 200, { status: 'ok' })],
+  ['GET', '/portal-api/readyz', handleReadiness],
   ['GET', '/portal-api/whoami', handleWhoAmI],
   ['GET', '/portal-api/auth/me', handleMe],
   ['POST', '/portal-api/auth/login', handleLogin],
@@ -137,7 +139,7 @@ async function routeRequest(req, res) {
     // Twenty CRM UI & GraphQL/Metadata/REST endpoints are strictly reserved for Admin only.
     const isPublicStatic = pathname.startsWith('/assets/') || pathname.startsWith('/images/') || pathname === '/favicon.ico' || pathname === '/manifest.json';
     if (!isPublicStatic) {
-      const sess = getSession(req);
+      const sess = await getSession(req);
       if (!sess || sess.roleLabel !== ROLES.ADMIN) {
         const isApiCall = pathname.startsWith('/graphql') || pathname.startsWith('/metadata') || pathname.startsWith('/rest/') || pathname.startsWith('/files/') || req.method !== 'GET';
         if (isApiCall) {
@@ -151,6 +153,7 @@ async function routeRequest(req, res) {
 
     return proxyToTwenty(req, res);
   } catch (err) {
+    if (err instanceof SessionUnavailable) return sendJson(res, 503, { error: err.message });
     console.error('[Server Error]', err);
     return sendJson(res, 500, { error: `Lỗi máy chủ: ${err.message}` });
   }

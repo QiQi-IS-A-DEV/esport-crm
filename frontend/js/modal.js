@@ -10,6 +10,9 @@ const cancelBtn = document.getElementById('modal-cancel-btn');
 const submitBtn = document.getElementById('modal-submit-btn');
 
 let activeHandler = null;
+dialog.addEventListener('close', () => {
+  form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
+});
 
 closeBtn.addEventListener('click', () => dialog.close());
 cancelBtn.addEventListener('click', () => dialog.close());
@@ -99,6 +102,7 @@ export function openModal({ title, fields, submitLabel = 'Lưu thay đổi', onS
       const inp = document.createElement('input');
       inp.id = `mf-${f.name}`;
       inp.type = f.type || 'text';
+      if (f.autocomplete) inp.autocomplete = f.autocomplete;
       inp.name = f.name;
       inp.value = f.value ?? '';
       if (f.required) inp.required = true;

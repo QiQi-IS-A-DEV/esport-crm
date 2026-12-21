@@ -2,8 +2,8 @@ FROM node:22-alpine
 
 WORKDIR /app/backend
 
-COPY backend/package.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+COPY backend/package.json backend/package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
 
 COPY backend/src ./src
 COPY frontend /app/frontend

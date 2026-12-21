@@ -2,7 +2,7 @@
 
 const { pool, getWorkspaceMeta } = require('./pool');
 
-async function initPortalSchema() {
+async function initPortalSchema({ seed = true } = {}) {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS public.portal_role_requests (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -88,7 +88,7 @@ async function initPortalSchema() {
     );
   `);
 
-  await seedInitialScopesAndOwners();
+  if (seed) await seedInitialScopesAndOwners();
 }
 
 async function seedInitialScopesAndOwners() {

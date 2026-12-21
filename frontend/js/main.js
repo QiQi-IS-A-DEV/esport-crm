@@ -1,4 +1,5 @@
 import { getJson, setStatus, clearStatus } from './api.js';
+import { createPanel, makeButton } from './uiTable.js';
 import { setupTabs, setupPasswordToggles, wireFormValidation } from './validation.js';
 import { bindAuthForms } from './auth.js';
 import { renderAdminOverview, renderAdminUsers, renderAdminAudit } from './views/adminView.js';
@@ -22,6 +23,7 @@ function getRoleMenu(roleLabel) {
     return [
       { id: 'adm-overview', label: 'Tổng quan hệ thống', render: renderAdminOverview },
       { id: 'adm-teams', label: 'Đội tuyển', render: renderTeamsSection },
+      { id: 'adm-apps', label: 'Đơn xin gia nhập đội', render: renderApplicationsSection },
       { id: 'adm-players', label: 'Tuyển thủ & Hợp đồng', render: renderPlayersSection },
       { id: 'adm-companies', label: 'Nhà tài trợ & Liên hệ', render: renderCompaniesSection },
       { id: 'adm-pipeline', label: 'Cơ hội & Pipeline', render: renderPipelineSection },
@@ -88,7 +90,52 @@ async function enterWorkspace(me) {
   }
 
   const menu = getRoleMenu(me.roleLabel);
+  menu.push({ id: 'alerts', label: 'Thông báo', render: renderAlerts });
   sidebarNav.replaceChildren();
+
+  async function renderAlerts({ container }) {
+    const destinations = {
+      ROLE_REQUESTS: 'adm-users',
+      TEAM_APPLICATIONS: me.roleLabel === 'Admin' ? 'adm-apps' : 'ops-apps',
+      EXPIRING_CONTRACTS: 'ops-players',
+      UNASSIGNED_OPPS: me.roleLabel === 'Admin' ? 'adm-pipeline' : 'mgr-pipe',
+      PENDING_EVAL: 'mgr-pipe', NEEDS_REVISION: 'ptr-opps',
+      PENDING_APPS: 'pl-apply', CONTRACT_EXPIRING: 'pl-profile',
+    };
+    const refresh = makeButton('Làm mới', 'btn-sm', load);
+    const { card, body } = createPanel({ title: 'Việc cần chú ý', actions: [refresh] });
+    body.setAttribute('aria-live', 'polite');
+    container.replaceChildren(card);
+    async function load() {
+      refresh.disabled = true;
+      body.textContent = 'Đang tải thông báo…';
+      try {
+        const { ok, data } = await getJson('/portal-api/alerts');
+        if (!ok || !Array.isArray(data.alerts)) {
+          body.textContent = data.error || 'Không tải được thông báo.';
+          return;
+        }
+        body.textContent = data.alerts.length ? '' : 'Bạn không có thông báo mới.';
+        for (const alert of data.alerts) {
+          const row = document.createElement('div');
+          row.className = 'alert-row';
+          const message = document.createElement('span');
+          message.textContent = alert.message;
+          row.append(message);
+          const index = menu.findIndex(item => item.id === destinations[alert.type]);
+          if (index !== -1) {
+            row.append(makeButton(menu[index].label, 'btn-sm', () => sidebarNav.children[index].click()));
+          }
+          body.append(row);
+        }
+      } catch {
+        body.textContent = 'Mất kết nối. Hãy làm mới để thử lại.';
+      } finally {
+        refresh.disabled = false;
+      }
+    }
+    await load();
+  }
 
   async function selectSection(item, btnEl) {
     Array.from(sidebarNav.children).forEach((b) => b.classList.toggle('active', b === btnEl));

@@ -1,5 +1,32 @@
 import { getJson, postJson, setStatus, clearStatus, formatDate } from '../api.js';
 import { makeTag, makeButton, createPanel, createTable } from '../uiTable.js';
+import { openModal } from '../modal.js';
+
+function changePassword(statusEl) {
+  openModal({
+    title: 'Đổi mật khẩu',
+    submitLabel: 'Đổi mật khẩu',
+    fields: [
+      { name: 'currentPassword', label: 'Mật khẩu hiện tại', autocomplete: 'current-password' },
+      { name: 'newPassword', label: 'Mật khẩu mới (ít nhất 8 ký tự)', autocomplete: 'new-password' },
+      { name: 'confirm', label: 'Nhập lại mật khẩu mới', autocomplete: 'new-password' },
+    ].map(field => ({ ...field, type: 'password', required: true })),
+    async onSubmit({ currentPassword, newPassword, confirm }, error) {
+      const fail = message => { error(message); return false; };
+      if (!currentPassword) return fail('Hãy nhập mật khẩu hiện tại.');
+      if (newPassword.length < 8) return fail('Mật khẩu mới phải có ít nhất 8 ký tự.');
+      if (newPassword !== confirm) return fail('Hai lần nhập mật khẩu mới không khớp.');
+      try {
+        const { ok, data } = await postJson('/portal-api/auth/change-password', { currentPassword, newPassword });
+        if (!ok) return fail(data.error || 'Không đổi được mật khẩu.');
+        setStatus(statusEl, 'success', data.message);
+        return true;
+      } catch {
+        return fail('Mất kết nối. Chưa xác nhận được kết quả đổi mật khẩu.');
+      }
+    },
+  });
+}
 
 export async function renderPlayerProfileSection({ container, statusEl }) {
   const { ok, data } = await getJson('/portal-api/player/dashboard');
@@ -24,7 +51,10 @@ export async function renderPlayerProfileSection({ container, statusEl }) {
   });
   contractPanel.body.appendChild(kv);
 
-  const formPanel = createPanel({ title: 'Cập nhật hồ sơ Tuyển thủ' });
+  const formPanel = createPanel({
+    title: 'Cập nhật hồ sơ Tuyển thủ',
+    actions: [makeButton('Đổi mật khẩu', 'btn-sm', () => changePassword(statusEl))],
+  });
   const form = document.createElement('form');
   form.noValidate = true;
 

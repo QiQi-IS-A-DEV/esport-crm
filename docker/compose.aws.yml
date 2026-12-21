@@ -1,0 +1,99 @@
+name: esports-crm
+services:
+  server:
+    image: twentycrm/twenty@sha256:3659a3aff843cd007108a8b23b7b5d22a4acd7c8590c4d24e3d4d5faf854fe56
+    pull_policy: never
+    container_name: esports-crm-server
+    stop_grace_period: 120s
+    volumes:
+      - server-local-data:/app/packages/twenty-server/.local-storage
+    expose:
+      - "3000"
+    environment:
+      NODE_PORT: 3000
+      PG_DATABASE_URL: ${PG_DATABASE_URL:?required}
+      PG_SSL_ALLOW_SELF_SIGNED: ${PG_SSL_ALLOW_SELF_SIGNED:-true}
+      PG_POOL_MAX_CONNECTIONS: ${PG_POOL_MAX_CONNECTIONS_SERVER:-4}
+      PG_POOL_IDLE_TIMEOUT_MS: ${PG_POOL_IDLE_TIMEOUT_MS:-10000}
+      PG_POOL_ALLOW_EXIT_ON_IDLE: "true"
+      SERVER_URL: ${SERVER_URL:?required}
+      AUTH_COOKIE_ALLOWED_ORIGINS: ${AUTH_COOKIE_ALLOWED_ORIGINS:?required}
+      REDIS_URL: ${REDIS_URL:?required}
+      REDIS_CACHE_PREFIX: ${REDIS_CACHE_PREFIX:-}
+      DISABLE_DB_MIGRATIONS: "true"
+      DISABLE_CRON_JOBS_REGISTRATION: "true"
+      STORAGE_TYPE: S_3
+      STORAGE_S3_NAME: ${STORAGE_S3_NAME:?required}
+      STORAGE_S3_REGION: ${STORAGE_S3_REGION:-us-east-1}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?required}
+      FALLBACK_ENCRYPTION_KEY: ${FALLBACK_ENCRYPTION_KEY:-}
+      APP_SECRET: ${APP_SECRET:-}
+    healthcheck:
+      test: curl --fail http://localhost:3000/healthz
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 45s
+    restart: unless-stopped
+
+  # 2. TWENTY WORKER: Xử lý tác vụ chạy nền (Background Jobs, Workflows, đồng bộ)
+  worker:
+    image: twentycrm/twenty@sha256:3659a3aff843cd007108a8b23b7b5d22a4acd7c8590c4d24e3d4d5faf854fe56
+    pull_policy: never
+    container_name: esports-crm-worker
+    volumes:
+      - server-local-data:/app/packages/twenty-server/.local-storage
+    command: ["yarn", "worker:prod"]
+    environment:
+      PG_DATABASE_URL: ${PG_DATABASE_URL:?required}
+      PG_SSL_ALLOW_SELF_SIGNED: ${PG_SSL_ALLOW_SELF_SIGNED:-true}
+      PG_POOL_MAX_CONNECTIONS: ${PG_POOL_MAX_CONNECTIONS_WORKER:-2}
+      PG_POOL_IDLE_TIMEOUT_MS: ${PG_POOL_IDLE_TIMEOUT_MS:-10000}
+      PG_POOL_ALLOW_EXIT_ON_IDLE: "true"
+      SERVER_URL: ${SERVER_URL:?required}
+      REDIS_URL: ${REDIS_URL:?required}
+      REDIS_CACHE_PREFIX: ${REDIS_CACHE_PREFIX:-}
+      DISABLE_DB_MIGRATIONS: "true"
+      DISABLE_CRON_JOBS_REGISTRATION: "true"
+      STORAGE_TYPE: S_3
+      STORAGE_S3_NAME: ${STORAGE_S3_NAME:?required}
+      STORAGE_S3_REGION: ${STORAGE_S3_REGION:-us-east-1}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?required}
+      FALLBACK_ENCRYPTION_KEY: ${FALLBACK_ENCRYPTION_KEY:-}
+      APP_SECRET: ${APP_SECRET:-}
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
+
+  portal:
+    image: esports-crm-portal:session-rv5fc1pb
+    pull_policy: never
+    container_name: esports-crm-portal
+    ports:
+      - "80:8080"
+    environment:
+      PORTAL_PORT: 8080
+      PORTAL_DB_MODE: replica
+      REDIS_URL: ${REDIS_URL:?required}
+      PORTAL_REDIS_URL: ${PORTAL_REDIS_URL:-}
+      PORTAL_SESSION_PREFIX: ${PORTAL_SESSION_PREFIX:-esports:portal:v1}
+      CRM_INTERNAL_URL: http://server:3000
+      CRM_PUBLIC_URL: ${SERVER_URL:?required}
+      PG_DATABASE_URL: ${PG_DATABASE_URL:?required}
+      PG_SSL_ALLOW_SELF_SIGNED: ${PG_SSL_ALLOW_SELF_SIGNED:-true}
+      PG_POOL_MAX_CONNECTIONS_PORTAL: ${PG_POOL_MAX_CONNECTIONS_PORTAL:-2}
+      PG_POOL_IDLE_TIMEOUT_MS: ${PG_POOL_IDLE_TIMEOUT_MS:-10000}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?required}
+    depends_on:
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/portal-api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  server-local-data:

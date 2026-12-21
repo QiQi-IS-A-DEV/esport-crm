@@ -157,7 +157,7 @@ async function handleAdminDecide(req, res) {
     [targetMemberId]
   );
   if (targetMember.rows[0]?.email) {
-    revokeSessionsForEmail(targetMember.rows[0].email);
+    await revokeSessionsForEmail(targetMember.rows[0].email);
   }
 
   await logAudit({
@@ -201,7 +201,7 @@ async function handleAdminUpdateUserStatus(req, res, params) {
     [memberId, targetEmail, isActive, notes, sess.email]
   );
 
-  if (!isActive) revokeSessionsForEmail(targetEmail);
+  if (!isActive) await revokeSessionsForEmail(targetEmail);
 
   await logAudit({
     actorEmail: sess.email,
@@ -275,7 +275,7 @@ async function handleAdminUpdatePlayerAccountStatus(req, res, params) {
   if (upd.rows.length === 0) return sendJson(res, 404, { error: 'Không tìm thấy tài khoản tuyển thủ.' });
 
   const targetEmail = upd.rows[0].email;
-  if (!isActive) revokeSessionsForEmail(targetEmail);
+  if (!isActive) await revokeSessionsForEmail(targetEmail);
 
   await logAudit({
     actorEmail: sess.email,

@@ -6,7 +6,7 @@ const { sendJson } = require('./http');
 const { getSession, destroySession } = require('../modules/auth/sessionStore');
 
 async function requireAuth(req, res, allowedRoles = null) {
-  const sess = getSession(req);
+  const sess = await getSession(req);
   if (!sess) {
     sendJson(res, 401, { error: 'Vui lòng đăng nhập để tiếp tục.' });
     return null;
@@ -18,7 +18,7 @@ async function requireAuth(req, res, allowedRoles = null) {
       [sess.memberId]
     );
     if (statusRes.rows[0]?.is_active === false) {
-      destroySession(req);
+      await destroySession(req);
       sendJson(res, 403, { error: 'Tài khoản đã bị Admin tạm khóa.' });
       return null;
     }
@@ -28,7 +28,7 @@ async function requireAuth(req, res, allowedRoles = null) {
       [sess.playerId]
     );
     if (pRes.rows[0]?.is_active === false) {
-      destroySession(req);
+      await destroySession(req);
       sendJson(res, 403, { error: 'Tài khoản tuyển thủ đã bị Admin tạm khóa.' });
       return null;
     }
