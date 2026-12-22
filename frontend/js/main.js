@@ -6,6 +6,7 @@ import { renderAdminOverview, renderAdminUsers, renderAdminAudit } from './views
 import { renderTeamsSection, renderPlayersSection, renderApplicationsSection } from './views/teamopsView.js';
 import { renderPipelineSection, renderCompaniesSection } from './views/partnershipView.js';
 import { renderPlayerProfileSection, renderPlayerApplySection } from './views/playerView.js';
+import { renderReports } from './views/reportsView.js';
 
 const authView = document.getElementById('auth-view');
 const workspaceView = document.getElementById('workspace-view');
@@ -90,6 +91,9 @@ async function enterWorkspace(me) {
   }
 
   const menu = getRoleMenu(me.roleLabel);
+  if (['Admin', 'Partnership Staff', 'Partnership Manager'].includes(me.roleLabel)) {
+    menu.push({ id: 'reports', label: 'Báo cáo tài trợ', render: renderReports });
+  }
   menu.push({ id: 'alerts', label: 'Thông báo', render: renderAlerts });
   sidebarNav.replaceChildren();
 
@@ -97,7 +101,8 @@ async function enterWorkspace(me) {
     const destinations = {
       ROLE_REQUESTS: 'adm-users',
       TEAM_APPLICATIONS: me.roleLabel === 'Admin' ? 'adm-apps' : 'ops-apps',
-      EXPIRING_CONTRACTS: 'ops-players',
+      EXPIRING_CONTRACTS: me.roleLabel === 'Admin' ? 'adm-players' : 'ops-players',
+      EXPIRING_SPONSORSHIPS: 'reports',
       UNASSIGNED_OPPS: me.roleLabel === 'Admin' ? 'adm-pipeline' : 'mgr-pipe',
       PENDING_EVAL: 'mgr-pipe', NEEDS_REVISION: 'ptr-opps',
       PENDING_APPS: 'pl-apply', CONTRACT_EXPIRING: 'pl-profile',

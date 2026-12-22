@@ -49,7 +49,7 @@ function buildRoleRequestsPanel(data, reload, statusEl) {
     const statusColor = r.status === 'APPROVED' ? 'green' : r.status === 'REJECTED' ? 'red' : 'yellow';
     const act = document.createElement('div');
     act.className = 'inline-actions';
-    const sel = makeRoleSelect(data.roles, r.requested_role_label);
+    const sel = makeRoleSelect(data.roles.filter(role => ['Partnership Staff', 'Partnership Manager', 'Team Operations Staff'].includes(role.label)), r.requested_role_label);
     const okBtn = makeButton('Duyệt & Cấp', 'btn-sm success', async () => {
       clearStatus(statusEl);
       const res = await postJson('/portal-api/admin/decide', { requestId: r.id, action: 'APPROVE', roleLabel: sel.value });
@@ -64,7 +64,8 @@ function buildRoleRequestsPanel(data, reload, statusEl) {
       setStatus(statusEl, 'success', res.data.message);
       await reload();
     });
-    act.append(sel, okBtn, noBtn);
+    if (r.status === 'PENDING') act.append(sel, okBtn, noBtn);
+    else act.textContent = 'Đã xử lý';
     return [r.full_name, r.email, r.requested_role_label, makeTag(r.status, statusColor), act];
   });
   panel.body.appendChild(createTable(['Họ tên', 'Email', 'Role xin cấp', 'Trạng thái', 'Thao tác'], rows, 'Chưa có yêu cầu duyệt Role nào.'));
@@ -97,7 +98,8 @@ export async function renderAdminUsers({ container, statusEl, session }) {
       setStatus(statusEl, 'success', res.data.message);
       await reload();
     });
-    actions.append(sel, saveRoleBtn);
+    const blocked = data.requests.some(r => r.workspace_member_id === m.member_id && r.status !== 'APPROVED');
+    if (m.member_id !== session.memberId && !blocked) actions.append(sel, saveRoleBtn);
 
     if (m.current_role !== 'Admin') {
       actions.appendChild(makeButton('Gán đội', 'btn-sm', () => {
@@ -134,7 +136,24 @@ export async function renderAdminUsers({ container, statusEl, session }) {
   });
 
   memPanel.body.appendChild(createTable(['Thành viên', 'Email', 'Role', 'Phạm vi Đội', 'Trạng thái', 'Thao tác'], rows));
-  container.replaceChildren(reqPanel, memPanel.card);
+  const players = createPanel({ title: 'Tài khoản tuyển thủ' });
+  const accounts = data.playerAccounts.map(account => {
+    const button = makeButton(account.is_active ? 'Khóa' : 'Mở khóa', 'btn-sm', async () => {
+      button.disabled = true;
+      try {
+        const res = await postJson('/portal-api/admin/player-accounts/' + account.id + '/status', { isActive: !account.is_active });
+        if (!res.ok) return setStatus(statusEl, 'error', res.data.error);
+        setStatus(statusEl, 'success', res.data.message);
+        await reload();
+      } catch {
+        setStatus(statusEl, 'error', 'Không xác nhận được trạng thái tài khoản. Hãy tải lại danh sách.');
+      } finally { button.disabled = false; }
+    });
+    return [account.nickname || account.full_name, account.email, account.team_name || '—',
+      account.is_active ? 'Hoạt động' : 'Đã khóa', account.nickname ? button : 'Không còn hồ sơ'];
+  });
+  players.body.append(createTable(['Tuyển thủ', 'Email', 'Đội', 'Trạng thái', 'Thao tác'], accounts, 'Chưa có tài khoản tuyển thủ.'));
+  container.replaceChildren(reqPanel, memPanel.card, players.card);
 }
 
 export async function renderAdminAudit({ container, statusEl }) {

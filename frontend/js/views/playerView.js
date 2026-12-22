@@ -1,6 +1,7 @@
 import { getJson, postJson, setStatus, clearStatus, formatDate } from '../api.js';
 import { makeTag, makeButton, createPanel, createTable } from '../uiTable.js';
 import { openModal } from '../modal.js';
+import { showHistory } from './contracts.js';
 
 function changePassword(statusEl) {
   openModal({
@@ -33,7 +34,10 @@ export async function renderPlayerProfileSection({ container, statusEl }) {
   if (!ok) return setStatus(statusEl, 'error', data.error || 'Không tải được hồ sơ.');
   const p = data.player || {};
 
-  const contractPanel = createPanel({ title: 'Đội tuyển & Hợp đồng của tôi' });
+  const contractPanel = createPanel({
+    title: 'Đội tuyển & Hợp đồng của tôi',
+    actions: [makeButton('Lịch sử', 'btn-sm', () => showHistory(p, data.teams, statusEl))],
+  });
   const kv = document.createElement('div');
   kv.className = 'kv-list';
   [
@@ -109,7 +113,8 @@ export async function renderPlayerApplySection({ container, statusEl }) {
   const selField = document.createElement('div'); selField.className = 'field';
   const selLbl = document.createElement('label'); selLbl.textContent = 'Chọn Đội tuyển *';
   const sel = document.createElement('select'); sel.name = 'teamId'; sel.required = true;
-  data.teams.forEach((t) => {
+  const pendingTeams = new Set(data.applications.filter(a => a.status === 'PENDING').map(a => a.team_id));
+  data.teams.filter(t => !pendingTeams.has(t.id)).forEach((t) => {
     const o = document.createElement('option');
     o.value = t.id;
     o.textContent = `${t.name} (${t.gameTitle} — ${t.teamStatus})`;
@@ -130,12 +135,26 @@ export async function renderPlayerApplySection({ container, statusEl }) {
     e.preventDefault();
     clearStatus(statusEl);
     const fd = new FormData(form);
-    const res = await postJson('/portal-api/player/apply', { teamId: fd.get('teamId'), message: fd.get('message') });
-    if (!res.ok) return setStatus(statusEl, 'error', res.data.error);
-    setStatus(statusEl, 'success', res.data.message);
-    await reload();
+    if (sub.disabled) return;
+    sub.disabled = true;
+    try {
+      const res = await postJson('/portal-api/player/apply', { teamId: fd.get('teamId'), message: fd.get('message') });
+      if (!res.ok) return setStatus(statusEl, 'error', res.data.error);
+      setStatus(statusEl, 'success', res.data.message);
+      await reload();
+    } catch {
+      setStatus(statusEl, 'error', 'Mất kết nối. Hãy kiểm tra lịch sử đơn trước khi gửi lại.');
+    } finally {
+      sub.disabled = false;
+    }
   });
-  applyPanel.body.appendChild(form);
+  if (data.player?.teamId || data.player?.contractStatus === 'ACTIVE') {
+    applyPanel.body.textContent = 'Bạn cần rời đội và hoàn tất hợp đồng hiện tại trước khi ứng tuyển.';
+  } else if (!sel.options.length) {
+    applyPanel.body.textContent = 'Hiện không có đội nào khác đang nhận đơn.';
+  } else {
+    applyPanel.body.appendChild(form);
+  }
 
   const histPanel = createPanel({ title: 'Lịch sử đơn ứng tuyển' });
   const rows = data.applications.map((a) => {
@@ -147,9 +166,9 @@ export async function renderPlayerApplySection({ container, statusEl }) {
           setStatus(statusEl, 'success', res.data.message);
           await reload();
         })
-      : '—';
+      : a.rejection_reason || '—';
     return [a.team_name || '—', a.team_game || '—', a.message || '—', makeTag(a.status, color), act];
   });
-  histPanel.body.appendChild(createTable(['Đội tuyển', 'Bộ môn', 'Lời nhắn', 'Trạng thái', 'Thao tác'], rows, 'Bạn chưa gửi đơn ứng tuyển nào.'));
+  histPanel.body.appendChild(createTable(['Đội tuyển', 'Bộ môn', 'Lời nhắn', 'Trạng thái', 'Thao tác / Lý do'], rows, 'Bạn chưa gửi đơn ứng tuyển nào.'));
   container.replaceChildren(applyPanel.card, histPanel.card);
 }

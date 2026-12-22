@@ -1,38 +1,76 @@
 'use strict';
 
 const { ROLES } = require('../config/env');
-const { pool } = require('../db/pool');
+const { pool, getWorkspaceMeta } = require('../db/pool');
 const { sendJson } = require('./http');
 const { getSession, destroySession } = require('../modules/auth/sessionStore');
 
-async function requireAuth(req, res, allowedRoles = null) {
+// Keep all account writes on one client, including deployments with a pool of one.
+async function withAccountTransaction(work) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query(result?.error ? 'ROLLBACK' : 'COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+async function getActiveSession(req, res = null) {
   const sess = await getSession(req);
   if (!sess) {
-    sendJson(res, 401, { error: 'Vui lòng đăng nhập để tiếp tục.' });
+    if (res) sendJson(res, 401, { error: 'Vui lòng đăng nhập để tiếp tục.' });
     return null;
   }
 
-  if (sess.memberId) {
-    const statusRes = await pool.query(
-      `SELECT is_active FROM public.portal_user_status WHERE workspace_member_id = $1 LIMIT 1`,
-      [sess.memberId]
+  const { databaseSchema: schema } = await getWorkspaceMeta();
+  let active = false;
+  if (sess.roleLabel === ROLES.PLAYER && sess.playerId) {
+    const player = await pool.query(
+      `SELECT pa.is_active FROM public.portal_player_accounts pa
+       JOIN "${schema}"._player p ON p.id = pa.player_id AND p."deletedAt" IS NULL
+       WHERE pa.player_id = $1 AND LOWER(pa.email) = LOWER($2)`,
+      [sess.playerId, sess.email]
     );
-    if (statusRes.rows[0]?.is_active === false) {
-      await destroySession(req);
-      sendJson(res, 403, { error: 'Tài khoản đã bị Admin tạm khóa.' });
-      return null;
-    }
-  } else if (sess.roleLabel === ROLES.PLAYER && sess.playerId) {
-    const pRes = await pool.query(
-      `SELECT is_active FROM public.portal_player_accounts WHERE player_id = $1 LIMIT 1`,
-      [sess.playerId]
+    active = player.rows[0]?.is_active === true;
+  } else if (sess.memberId && sess.roleLabel !== ROLES.PENDING) {
+    const member = await pool.query(
+      `SELECT COALESCE(st.is_active, true) AS is_active
+       FROM "${schema}"."workspaceMember" wm
+       LEFT JOIN public.portal_user_status st ON st.workspace_member_id = wm.id
+       WHERE wm.id = $1 AND LOWER(wm."userEmail") = LOWER($2) AND wm."deletedAt" IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM public.portal_role_requests rr
+           WHERE rr.workspace_member_id = wm.id AND rr.status <> 'APPROVED'
+         )
+         AND EXISTS (
+           SELECT 1 FROM core."userWorkspace" uw
+           JOIN core."roleTarget" rt ON rt."userWorkspaceId" = uw.id
+           JOIN core.role r ON r.id = rt."roleId"
+           WHERE uw.id = $3 AND uw."userId" = wm."userId" AND uw."deletedAt" IS NULL
+             AND r.label = $4 AND r."isSystemSideEffect" = false
+         )`,
+      [sess.memberId, sess.email, sess.userWorkspaceId, sess.roleLabel]
     );
-    if (pRes.rows[0]?.is_active === false) {
-      await destroySession(req);
-      sendJson(res, 403, { error: 'Tài khoản tuyển thủ đã bị Admin tạm khóa.' });
-      return null;
-    }
+    active = member.rows[0]?.is_active === true;
   }
+
+  if (!active) {
+    await destroySession(req);
+    if (res) sendJson(res, 403, { error: 'Tài khoản bị khóa hoặc quyền truy cập đã thay đổi. Vui lòng đăng nhập lại.' });
+    return null;
+  }
+  return sess;
+}
+
+async function requireAuth(req, res, allowedRoles = null) {
+  const sess = await getActiveSession(req, res);
+  if (!sess) return null;
 
   if (Array.isArray(allowedRoles) && !allowedRoles.includes(sess.roleLabel)) {
     sendJson(res, 403, { error: `Vai trò "${sess.roleLabel}" không có quyền thực hiện thao tác này.` });
@@ -75,6 +113,8 @@ async function logAudit({ actorEmail, actorRole, action, targetType, targetId = 
 }
 
 module.exports = {
+  withAccountTransaction,
+  getActiveSession,
   requireAuth,
   getAllowedTeamIds,
   isTeamAllowed,

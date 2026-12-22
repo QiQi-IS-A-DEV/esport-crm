@@ -80,9 +80,14 @@ BEGIN
           INTO v_person_company_id
           FROM workspace_5agrwstdpuqi9zvpqnf34asqx.person
          WHERE id = NEW."pointOfContactId"
-           AND "deletedAt" IS NULL;
+           AND "deletedAt" IS NULL
+           FOR SHARE;
 
-        IF v_person_company_id IS NOT NULL THEN
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Point of Contact is missing or deleted' USING ERRCODE = '22P02';
+        ELSIF v_person_company_id IS NULL AND NEW."companyId" IS NOT NULL THEN
+            RAISE EXCEPTION 'Point of Contact has no Company' USING ERRCODE = '22P02';
+        ELSIF v_person_company_id IS NOT NULL THEN
             IF NEW."companyId" IS NULL THEN
                 -- Tự động điền Company theo người đại diện liên hệ
                 NEW."companyId" := v_person_company_id;
@@ -110,15 +115,20 @@ BEGIN
         NEW."contractDuration" := NULL;
     END IF;
 
-    -- 2.4. Chốt điều kiện khi chuyển giai đoạn sang "Ký Kết" (stage = 'PROPOSAL')
-    IF TG_OP = 'UPDATE' AND OLD.stage IS DISTINCT FROM 'PROPOSAL' AND NEW.stage = 'PROPOSAL' THEN
+    -- 2.4. Tạo mới, chuyển giai đoạn và sửa hợp đồng đã ký đều phải đủ dữ liệu.
+    IF NEW.stage = 'PROPOSAL' THEN
         IF NEW."companyId" IS NULL
            OR NEW."amountAmountMicros" IS NULL
            OR NEW."amountAmountMicros" <= 0
            OR NEW."contractStartDate" IS NULL
            OR NEW."contractEndDate" IS NULL THEN
-            RAISE EXCEPTION 'Moving to Ky Ket requires Company, Amount > 0, Contract Start Date, and Contract End Date'
+            RAISE EXCEPTION 'Ky Ket requires Company, Amount > 0, Contract Start Date, and Contract End Date'
                 USING ERRCODE = '22P02';
+        END IF;
+        PERFORM id FROM workspace_5agrwstdpuqi9zvpqnf34asqx.company
+         WHERE id = NEW."companyId" AND "deletedAt" IS NULL FOR SHARE;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'Company is missing or deleted' USING ERRCODE = '22P02';
         END IF;
     END IF;
 
@@ -214,6 +224,16 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    IF TG_OP = 'UPDATE' AND (OLD."companyId" IS DISTINCT FROM NEW."companyId"
+        OR (OLD."deletedAt" IS NULL AND NEW."deletedAt" IS NOT NULL)) THEN
+        IF EXISTS (
+            SELECT 1 FROM workspace_5agrwstdpuqi9zvpqnf34asqx.opportunity
+            WHERE "pointOfContactId" = NEW.id AND "deletedAt" IS NULL
+              AND (NEW."deletedAt" IS NOT NULL OR "companyId" IS DISTINCT FROM NEW."companyId")
+        ) THEN
+            RAISE EXCEPTION 'Reassign linked opportunities first' USING ERRCODE = '23514';
+        END IF;
+    END IF;
     IF NEW."deletedAt" IS NOT NULL THEN
         RETURN NEW;
     END IF;

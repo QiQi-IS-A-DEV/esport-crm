@@ -19,6 +19,7 @@ export async function renderPipelineSection({ container, actionsEl, statusEl, se
   const people = compRes.ok ? compRes.data.people : [];
   const teams = teamsRes.ok ? teamsRes.data.teams : [];
   const reload = () => renderPipelineSection({ container, actionsEl, statusEl, session, managerMode });
+  actionsEl.replaceChildren();
 
   if (canCreate && !managerMode) {
     actionsEl.appendChild(makeButton('+ Tạo cơ hội hợp tác', 'primary-btn compact', () => openOppModal(null, companies, people, teams, enums, statusEl, reload)));
@@ -45,7 +46,7 @@ export async function renderPipelineSection({ container, actionsEl, statusEl, se
     if (o.canEdit && !managerMode) {
       act.appendChild(makeButton('Cập nhật', 'btn-sm', () => openOppModal(o, companies, people, teams, enums, statusEl, reload)));
     }
-    if (canAssignAndEvaluate) {
+    if (canAssignAndEvaluate && o.canAssignAndEvaluate) {
       act.append(
         makeButton('Phân công', 'btn-sm primary', () => {
           openModal({
@@ -103,9 +104,11 @@ function openOppModal(opp, companies, people, teams, enums, statusEl, reload) {
     fields: [
       { name: 'name', label: 'Tên cơ hội hợp tác', value: opp?.name || '', required: true },
       { name: 'stage', label: 'Giai đoạn Pipeline', type: 'select', value: opp?.stage || 'NEW', options: enums.opportunityStage || [] },
-      { name: 'amountUsd', label: 'Giá trị hợp đồng (USD)', type: 'number', min: 0, value: opp?.amount_usd ?? 0 },
+      { name: 'amountUsd', label: 'Giá trị hợp đồng (USD)', type: 'number', step: '0.000001', min: 0, value: opp?.amount_usd ?? 0 },
+      ...(!opp ? [{ name: 'teamId', label: 'Đội tuyển thụ hưởng', type: 'select', options: [{ value: '', label: 'Chung CLB' }, ...teams.map(t => ({ value: t.id, label: t.name }))] }] : []),
       { name: 'companyId', label: 'Nhà tài trợ / Công ty', type: 'select', value: opp?.company_id || '', options: [{ value: '', label: '— Chọn công ty —' }, ...companies.map((c) => ({ value: c.id, label: c.name }))] },
       { name: 'pointOfContactId', label: 'Người đại diện liên hệ', type: 'select', value: opp?.point_of_contact_id || '', options: [{ value: '', label: '— Chọn người liên hệ —' }, ...people.map((p) => ({ value: p.id, label: `${p.first_name || ''} ${p.last_name || ''} (${p.company_name || ''})` }))] },
+      { name: 'closeDate', label: 'Ngày chốt cơ hội', type: 'date', value: opp?.closeDate?.slice(0, 10) || '' },
       { name: 'contractStartDate', label: 'Ngày bắt đầu hợp đồng', type: 'date', value: opp?.contractStartDate ? String(opp.contractStartDate).slice(0, 10) : '' },
       { name: 'contractEndDate', label: 'Ngày kết thúc hợp đồng', type: 'date', value: opp?.contractEndDate ? String(opp.contractEndDate).slice(0, 10) : '' },
       { name: 'committedBenefits', label: 'Quyền lợi cam kết (Committed Benefits)', type: 'textarea', value: opp?.committedBenefits || '' },
@@ -128,13 +131,15 @@ export async function renderCompaniesSection({ container, actionsEl, statusEl, s
 
   const enums = session.enumOptions || {};
   const { companies, people, canEdit, canAssignOwner } = compRes.data;
+  const editable = companies.filter(c => canEdit && (!c.owner_id || c.owner_id === session.memberId || session.roleLabel === 'Admin'));
+  const editableIds = new Set(editable.map(c => c.id));
   const staffMembers = oppsRes.ok ? oppsRes.data.staffMembers : [];
   const reload = () => renderCompaniesSection({ container, actionsEl, statusEl, session });
 
   if (canEdit) {
     actionsEl.append(
       makeButton('+ Thêm nhà tài trợ', 'primary-btn compact', () => openCompanyModal(null, enums, statusEl, reload)),
-      makeButton('+ Thêm người đại diện', 'btn-secondary', () => openPersonModal(null, companies, statusEl, reload))
+      makeButton('+ Thêm người đại diện', 'btn-secondary', () => openPersonModal(null, editable, statusEl, reload))
     );
   }
 
@@ -142,7 +147,7 @@ export async function renderCompaniesSection({ container, actionsEl, statusEl, s
   const cRows = companies.map((c) => {
     const act = document.createElement('div');
     act.className = 'inline-actions';
-    if (canEdit) act.appendChild(makeButton('Sửa', 'btn-sm', () => openCompanyModal(c, enums, statusEl, reload)));
+    if (editableIds.has(c.id)) act.appendChild(makeButton('Sửa', 'btn-sm', () => openCompanyModal(c, enums, statusEl, reload)));
     if (canAssignOwner) {
       act.appendChild(makeButton('Phân công', 'btn-sm primary', () => {
         openModal({
@@ -167,7 +172,7 @@ export async function renderCompaniesSection({ container, actionsEl, statusEl, s
     p.job_title || '—',
     p.company_name || '—',
     p.email || p.phone || '—',
-    canEdit ? makeButton('Sửa', 'btn-sm', () => openPersonModal(p, companies, statusEl, reload)) : 'Chỉ xem',
+    editableIds.has(p.company_id) ? makeButton('Sửa', 'btn-sm', () => openPersonModal(p, editable, statusEl, reload)) : 'Chỉ xem',
   ]);
   pPanel.body.appendChild(createTable(['Họ tên', 'Chức vụ', 'Doanh nghiệp', 'Email / SĐT', 'Thao tác'], pRows));
   container.replaceChildren(cPanel.card, pPanel.card);

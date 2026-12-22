@@ -27,6 +27,9 @@ export function bindAuthForms({ authStatus, dashStatus, enterWorkspace, onLogged
       const password = document.getElementById('login-password').value;
       const { ok, data } = await postJson('/portal-api/auth/login', { email, password });
 
+      if (data.isRejected) {
+        return setStatus(authStatus, 'error', data.error || 'Admin đã từ chối yêu cầu cấp quyền của bạn.');
+      }
       if (!ok) {
         return setStatus(authStatus, 'error', data.error || 'Đăng nhập thất bại.');
       }

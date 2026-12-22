@@ -3,7 +3,7 @@
 const http = require('node:http');
 const net = require('node:net');
 const { CRM_TARGET, ROLES } = require('../config/env');
-const { getSession } = require('../modules/auth/sessionStore');
+const { getActiveSession } = require('../utils/scope');
 
 const BAR_INJECTION = [
   '<link rel="stylesheet" href="/portal-assets/css/crm-bar.css">',
@@ -78,7 +78,7 @@ async function proxyWebSocketUpgrade(req, socket, head) {
   socket.on('error', () => socket.destroy());
   let sess;
   try {
-    sess = await getSession(req);
+    sess = await getActiveSession(req);
   } catch {
     socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
     return;

@@ -77,7 +77,9 @@ sequenceDiagram
 | **Tuyển thủ & Hợp đồng (`_player`)** | CRUD All | CRUD **Scoped Players** | `403` | Read **Scoped Players** | Read/Update **Self** |
 | **Đơn gia nhập đội (`portal_team_applications`)** | Duyệt All | Duyệt **Scoped Teams** | `403` | `403` | Create / Withdraw **Self** |
 | **Nhà tài trợ (`company`) & Liên hệ (`person`)** | CRUD All | `403` | CRUD (Owner/Unassigned) | Read + Assign Owner | `403` |
-| **Cơ hội hợp tác (`opportunity`)** | CRUD All | `403` | CRUD (**Owner/Creator**) | Read All + **Assign** + **Evaluate** | `403` |
+| **Cơ hội hợp tác (`opportunity`)** | CRUD All | `403` | Người phụ trách, hoặc người tạo nếu chưa phân công | Xem tất cả; phân công và đánh giá cơ hội chung hoặc trong phạm vi | `403` |
+| **Báo cáo tài trợ** | Tất cả | `403` | Như phạm vi cơ hội | Tất cả | `403` |
+| **Lịch sử đội và hợp đồng** | Tất cả | Trong phạm vi đội | `403` | `403` | Cá nhân |
 
 ---
 
@@ -89,7 +91,8 @@ Khởi tạo tự động bởi [backend/src/db/schema.js](../backend/src/db/sch
 | :--- | :--- | :--- |
 | `public.portal_role_requests` | `id`, `workspace_member_id`, `email (UNIQUE)`, `requested_role_label`, `status` (`PENDING`/`APPROVED`/`REJECTED`) | Lưu yêu cầu xin cấp quyền của nhân viên/manager tự đăng ký. |
 | `public.portal_player_accounts` | `id`, `email (UNIQUE)`, `password_hash` (`scrypt`), `player_id` (`_player.id`) | Tài khoản đăng nhập riêng cho Tuyển thủ, liên kết 1-1 với hồ sơ `_player`. |
-| `public.portal_team_applications` | `id`, `player_id`, `team_id`, `message`, `status`, `reviewed_by` | Hàng đợi đơn ứng tuyển vào đội để `Team Operations Staff` duyệt. |
+| `public.portal_team_applications` | `id`, `player_id`, `team_id`, `message`, `status`, `reviewed_by`, `rejection_reason` | Tối đa một đơn chờ theo cặp tuyển thủ và đội. |
+| `public.portal_player_history` | `player_id`, `action`, `from_team_id`, `to_team_id`, `before_contract`, `after_contract`, `actor_email`, `reason`, `created_at` | Lưu thay đổi đội, hợp đồng và xóa hồ sơ qua Portal trong cùng giao dịch. |
 | `public.portal_user_scopes` | `workspace_member_id`, `team_id`, `UNIQUE(workspace_member_id, team_id)` | Bảng phân quyền phạm vi đội tuyển (Row-Level Scope) cho Staff & Manager. |
 | `public.portal_user_status` | `workspace_member_id (PK)`, `email (UNIQUE)`, `is_active` | Trạng thái khóa/mở khóa tài khoản do Admin quản lý. |
 | `public.portal_opportunity_reviews` | `opportunity_id (PK)`, `team_id`, `evaluation_status`, `evaluation_score (1..5)`, `evaluation_note`, `evaluated_by` | Kết quả đánh giá cơ hội và gắn đội tuyển thụ hưởng của `Partnership Manager`. |

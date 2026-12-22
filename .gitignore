@@ -14,6 +14,7 @@
 # Tài liệu ghi chú nội bộ riêng trên máy (không đẩy lên GitHub)
 /docs/*
 !/docs/api-reference.md
+!/docs/reports.md
 !/docs/architecture-and-rbac.md
 /backend/README.md
 /frontend/README.md

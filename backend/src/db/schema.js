@@ -1,6 +1,7 @@
 'use strict';
 
 const { pool, getWorkspaceMeta } = require('./pool');
+const rosterSql = require('./rosterSql');
 
 async function initPortalSchema({ seed = true } = {}) {
   await pool.query(`
@@ -86,6 +87,8 @@ async function initPortalSchema({ seed = true } = {}) {
       details jsonb NOT NULL DEFAULT '{}'::jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     );
+
+    ${rosterSql}
   `);
 
   if (seed) await seedInitialScopesAndOwners();

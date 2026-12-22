@@ -39,6 +39,8 @@ form.addEventListener('submit', async (e) => {
     });
     const ok = await activeHandler(values, (msg) => setStatus(errEl, 'error', msg));
     if (ok !== false) dialog.close();
+  } catch {
+    setStatus(errEl, 'error', 'Không thể xác nhận kết quả. Hãy tải lại dữ liệu trước khi thử lại.');
   } finally {
     submitBtn.disabled = false;
   }
@@ -109,6 +111,7 @@ export function openModal({ title, fields, submitLabel = 'Lưu thay đổi', onS
       if (f.placeholder) inp.placeholder = f.placeholder;
       if (f.min !== undefined) inp.min = String(f.min);
       if (f.max !== undefined) inp.max = String(f.max);
+      if (f.step !== undefined) inp.step = String(f.step);
       wrap.appendChild(inp);
     }
     fieldsEl.appendChild(wrap);

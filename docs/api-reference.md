@@ -13,10 +13,11 @@ Tài liệu đặc tả toàn bộ API được điều phối bởi [backend/sr
 | Method & Path | Auth / Role | Request Body / Params | Response & Hành vi |
 | :--- | :--- | :--- | :--- |
 | `GET /portal-api/healthz` | Public | — | `200` `{"status":"ok"}` |
+| `GET /portal-api/reports?year=2026` | Admin, Partnership Manager, Partnership Staff | Năm tùy chọn | [Giá trị đã ký, tỷ lệ ký, hiệu suất và hợp đồng sắp hết hạn](reports.md). |
 | `GET /portal-api/whoami` | Public | Header `Bearer` hoặc Cookie | `200` `{ authenticated, email, fullName, roleLabel, memberId, defaultCrmPath }` |
 | `GET /portal-api/auth/me` | Session | Cookie `esports_portal_session` | `200` Trả thêm `assignedTeams`, `crmRedirectUrl` (chỉ Admin), `enumOptions`. Tự hủy phiên nếu `is_active = false`. |
-| `POST /portal-api/auth/login` | Public | `{ email, password }` | `200` Đăng nhập Player hoặc xác thực Twenty CRM (`getLoginTokenFromCredentials`). Chặn `403` nếu bị khóa; trả `isPending: true` nếu là `Pending Member`. |
-| `POST /portal-api/auth/register` | Public | `{ fullName, email, password, requestedRole, nickname?, inGameRole? }` | `201` Nếu `Player`: tạo bản ghi `_player` + kích hoạt ngay. Nếu `Team Operations Staff` / `Partnership Staff` / `Partnership Manager`: gọi `signUpInWorkspace` và ghi `portal_role_requests` trạng thái `PENDING`. |
+| `POST /portal-api/auth/login` | Public | `{ email, password }` | `200` khi đăng nhập hoặc đang chờ (`isPending: true`). Trả `403` nếu bị khóa hoặc bị từ chối (`isRejected: true`). Không tạo phiên cho người đang chờ hoặc bị từ chối. |
+| `POST /portal-api/auth/register` | Public | `{ fullName, email, password, requestedRole, nickname?, inGameRole? }` | `201` Player cần nickname, tạo mới và kích hoạt ngay. Nếu email trùng hồ sơ có sẵn trả `409`, liên hệ Admin xác minh thủ công. Ba vai trò nhân viên và quản lý đăng ký qua Twenty và chờ duyệt. |
 | `POST /portal-api/auth/logout` | Public | — | `200` Hủy session server, xóa cookie + trả `Clear-Site-Data: "cookies", "storage"`. |
 | `POST /portal-api/auth/change-password` | Player | `{ currentPassword, newPassword }` | `200` Đổi mật khẩu tài khoản Tuyển thủ (`newPassword >= 8` ký tự) + ghi Audit Log. |
 | `GET /portal-api/alerts` | Session | — | `200` Trả danh sách cảnh báo / đầu việc chờ xử lý theo đúng vai trò (`PENDING_APPS`, `EXPIRING_CONTRACTS`, `NEEDS_REVISION`, `PENDING_EVAL`, `ROLE_REQUESTS`). |
@@ -30,7 +31,7 @@ Tài liệu đặc tả toàn bộ API được điều phối bởi [backend/sr
 | Method & Path | Request Body | Mô tả |
 | :--- | :--- | :--- |
 | `GET /portal-api/admin/data` | — | Trả `summary` (`teams`, `players`, `companies`, `opportunities`, `signedRevenueUsd` tính theo `stage = 'PROPOSAL'`, `pendingRoles`, `pendingApps`), `requests`, `members` (kèm `is_active`, `assigned_team_ids`), `playerAccounts`, `teams`, `roles`, `auditLogs`. |
-| `POST /portal-api/admin/decide` | `{ requestId?, memberId?, action: "APPROVE" \| "REJECT", roleLabel }` | Duyệt/từ chối yêu cầu đăng ký hoặc đổi Role của thành viên thông qua Twenty `/metadata` (`updateWorkspaceMemberRole`), thu hồi phiên cũ của user đó + ghi `portal_audit_logs`. |
+| `POST /portal-api/admin/decide` | `{ requestId?, memberId?, action: "APPROVE" \| "REJECT", roleLabel? }` | Chọn một ID: requestId cho yêu cầu PENDING (duyệt cần vai trò nhân viên hoặc quản lý, từ chối không cần roleLabel); memberId với APPROVE và roleLabel để đổi quyền riêng. Xử lý lại yêu cầu trả 409. Thu hồi phiên cũ sau quyết định. |
 | `POST /portal-api/admin/users/:id/status` | `{ isActive: boolean, notes?: string }` | Khóa (`isActive: false`) hoặc mở khóa tài khoản thành viên; khi khóa sẽ thu hồi ngay các session đang hoạt động của email đó (`revokeSessionsForEmail`). Không cho tự khóa chính mình (`400`). |
 | `POST /portal-api/admin/player-accounts/:id/status` | `{ isActive: boolean }` | Khóa hoặc mở khóa tài khoản Tuyển thủ tự đăng ký (`portal_player_accounts`), đồng thời thu hồi phiên đăng nhập hiện hành nếu bị khóa. |
 | `PUT /portal-api/admin/users/:id/scopes` | `{ teamIds: uuid[] }` | Cập nhật danh sách đội tuyển được phép xem/quản lý trong `portal_user_scopes` cho thành viên (`:id` là `workspace_member_id`). |
@@ -52,17 +53,20 @@ Tài liệu đặc tả toàn bộ API được điều phối bởi [backend/sr
 
 | Method & Path | Roles cho phép | Quy tắc Phạm vi & Validation |
 | :--- | :--- | :--- |
-| `GET /portal-api/players` | `Admin`, `Team Operations Staff`, `Partnership Manager` | Lọc theo `portal_user_scopes` + query `?teamId=<uuid>` (tùy chọn `?includeFreeAgents=true` cho Admin/TeamOps). `Partnership Staff` nhận `403`. |
+| `GET /portal-api/players` | `Admin`, `Team Operations Staff`, `Partnership Manager` | Admin xem tất cả, kể cả tuyển thủ tự do. Hai vai trò còn lại chỉ xem đội được giao, có thể lọc thêm bằng `?teamId=<uuid>`. Team Ops nhận tuyển thủ tự do qua duyệt đơn. |
 | `POST /portal-api/players` | `Admin`, `Team Operations Staff` | `Team Operations Staff` bắt buộc chọn `teamId` thuộc phạm vi phụ trách (`403` nếu ngoài scope). Trigger Supabase kiểm tra tuổi ≥ 14, ngày kết thúc ≥ bắt đầu, email hợp lệ, chống trùng IGN trong đội. |
 | `PATCH /portal-api/players/:id` | `Admin`, `Team Operations Staff` | Kiểm tra **cả** đội hiện tại lẫn đội đích đều nằm trong phạm vi phụ trách của `Team Operations Staff`. |
-| `DELETE /portal-api/players/:id` | `Admin`, `Team Operations Staff` | Soft-delete hồ sơ tuyển thủ thuộc phạm vi đội được giao. |
+| `GET /portal-api/players/:id/history` | Admin, Team Operations trong phạm vi, Player của chính hồ sơ | Trả `history` gồm hành động, đội cũ/mới, hợp đồng trước/sau, lý do và thời điểm. |
+| `DELETE /portal-api/players/:id` | `Admin`, `Team Operations Staff` | Xóa mềm, khóa tài khoản liên kết, hủy đơn chờ và thu hồi phiên. |
+
+PATCH nhận `action`: `SIGN` cần contractStartDate và contractEndDate; `RENEW` cần contractEndDate muộn hơn; `TERMINATE` chấm dứt; `EXIT` rời đội; `TRANSFER` cần teamId đích. Có thể gửi reason. Không chuyển/rời đội khi hợp đồng đang hiệu lực. Trạng thái quá hạn được tính khi đọc.
 
 ### 3.3. Duyệt đơn gia nhập đội (`/portal-api/teamops/*`)
 
 | Method & Path | Roles cho phép | Mô tả |
 | :--- | :--- | :--- |
 | `GET /portal-api/teamops/data` | `Team Operations Staff`, `Admin` | Lấy danh sách đơn `portal_team_applications`, danh sách tuyển thủ và đội tuyển trong phạm vi được giao. |
-| `POST /portal-api/teamops/decide` | `Team Operations Staff`, `Admin` | Body `{ applicationId, action: "APPROVE" \| "REJECT" }`. Chặn `403` nếu đơn không thuộc đội được gán. Khi `APPROVE`, gắn `_player.teamId`, đặt `contractStatus = 'ACTIVE'` và hợp đồng mặc định 1 năm nếu chưa có. |
+| `POST /portal-api/teamops/decide` | `Team Operations Staff`, `Admin` | Body `{ applicationId, action: "APPROVE" \| "REJECT", reason? }`. Chỉ duyệt đơn PENDING trong phạm vi. REJECT cần lý do, trả lại qua rejection_reason trong danh sách. APPROVE nhận tuyển thủ tự do, hủy các đơn chờ khác và để trống hợp đồng. |
 
 ---
 
@@ -78,15 +82,15 @@ Tài liệu đặc tả toàn bộ API được điều phối bởi [backend/sr
 | `DELETE /portal-api/partnership/companies/:id` | `Admin`, `Partnership Staff` | Soft-delete đối tác (`409` nếu còn người đại diện hoặc cơ hội liên kết). |
 | `POST /portal-api/partnership/companies/:id/assign-owner` | `Admin`, `Partnership Manager` | Body `{ ownerId }`. Chỉ cho phép phân công thành viên thuộc bộ phận Đối tác hoặc Admin (`400` nếu sai role). |
 | `POST /portal-api/partnership/people` | `Admin`, `Partnership Staff` | Tạo người đại diện gắn với `companyId` (kiểm tra doanh nghiệp tồn tại & quyền phụ trách). |
-| `PATCH /portal-api/partnership/people/:id` | `Admin`, `Partnership Staff` | Cập nhật thông tin người đại diện. |
+| `PATCH /portal-api/partnership/people/:id` | `Admin`, `Partnership Staff` | Kiểm tra quyền trên cả công ty cũ và mới. Không chuyển liên hệ nếu làm sai liên kết cơ hội. |
 | `DELETE /portal-api/partnership/people/:id` | `Admin`, `Partnership Staff` | Soft-delete người đại diện (`409` nếu đang làm `pointOfContactId` cho cơ hội hoạt động). |
 
 ### 4.2. Cơ hội hợp tác, Pipeline, Phân công & Đánh giá
 
 | Method & Path | Roles cho phép | Mô tả |
 | :--- | :--- | :--- |
-| `GET /portal-api/partnership/opportunities` | `Admin`, `Partnership Staff`, `Partnership Manager` | Trả `opportunities` (kèm thông tin `company`, `contact`, `owner`, `team`, `evaluation_*`, cờ `canEdit`), `pipelineSummary` theo 5 giai đoạn và `staffMembers`. |
-| `POST /portal-api/partnership/opportunities` | `Admin`, `Partnership Staff` | Tạo cơ hội mới; trigger PostgreSQL tự tính `contractDuration`, kiểm tra `Point of Contact` thuộc `Company`, giá trị không âm, ngày kết thúc ≥ bắt đầu. |
+| `GET /portal-api/partnership/opportunities` | `Admin`, `Partnership Staff`, `Partnership Manager` | Staff chỉ thấy cơ hội của mình hoặc do mình tạo và chưa gán. Manager xem toàn bộ, chỉ phân công và đánh giá cơ hội chung hoặc trong phạm vi. Dùng `canEdit`, `canAssignAndEvaluate` trên từng dòng. `pipelineSummary` cùng phạm vi danh sách. |
+| `POST /portal-api/partnership/opportunities` | `Admin`, `Partnership Staff` | Người liên hệ phải thuộc công ty, giá trị không âm. Khi tạo hoặc sửa ở giai đoạn PROPOSAL cần công ty, giá trị dương và đủ hai ngày, kết thúc ≥ bắt đầu. Trigger tự tính `contractDuration`. |
 | `PATCH /portal-api/partnership/opportunities/:id` | `Admin`, `Partnership Staff` | Nếu cơ hội đã gán `ownerId`, chỉ đúng nhân viên đó (hoặc `Admin`) được sửa (`403` nếu đã chuyển giao cho người khác). Khi sửa nội dung cơ hội, `evaluation_status` tự đặt lại về `PENDING_REVIEW` để Manager đánh giá lại. |
 | `DELETE /portal-api/partnership/opportunities/:id` | `Admin`, `Partnership Staff` | Soft-delete cơ hội hợp tác (kiểm tra quyền sở hữu) và dọn bản ghi `portal_opportunity_reviews`. |
 | `POST /portal-api/partnership/opportunities/:id/assign` | `Admin`, `Partnership Manager` | Body `{ ownerId, teamId? }`. Phân công `Partnership Staff` phụ trách và (tùy chọn) gắn đội tuyển thụ hưởng thuộc phạm vi Manager. |
@@ -102,5 +106,5 @@ Tài liệu đặc tả toàn bộ API được điều phối bởi [backend/sr
 | :--- | :--- | :--- |
 | `GET /portal-api/player/dashboard` | — | Thông tin hợp đồng/đội hiện tại, danh sách đội trạng thái `ACTIVE`/`RECRUITING`, lịch sử đơn ứng tuyển của bản thân. |
 | `POST /portal-api/player/profile` | `{ nickname, inGameRole?, phone?, dateOfBirth? }` | Cập nhật hồ sơ `_player` của chính mình (áp dụng kiểm tra tuổi ≥ 14 và unique IGN từ DB trigger). |
-| `POST /portal-api/player/apply` | `{ teamId, message? }` | Gửi đơn gia nhập đội (chặn `409` nếu đã có đơn `PENDING` cho cùng đội). |
+| `POST /portal-api/player/apply` | `{ teamId, message? }` | Chỉ tuyển thủ tự do, không có hợp đồng hiệu lực. Chặn `409` khi có đơn chờ cùng đội hoặc đội ngừng hoạt động. |
 | `POST /portal-api/player/applications/:id/withdraw` | — | Hủy đơn ứng tuyển đang ở trạng thái `PENDING` của chính tuyển thủ đó. |

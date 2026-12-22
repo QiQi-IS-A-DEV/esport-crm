@@ -1,5 +1,6 @@
 import { getJson, postJson, patchJson, delJson, setStatus, clearStatus, formatEnum, formatDate } from '../api.js';
 import { openModal } from '../modal.js';
+import { contractActions } from './contracts.js';
 import { makeTag, makeButton, createPanel, createTable } from '../uiTable.js';
 
 const STATUS_COLOR = { ACTIVE: 'green', RECRUITING: 'yellow', INACTIVE: 'gray', EXPIRED: 'red', TERMINATED: 'red' };
@@ -10,6 +11,7 @@ export async function renderTeamsSection({ container, actionsEl, statusEl, sessi
 
   const enums = session.enumOptions || {};
   const reload = () => renderTeamsSection({ container, actionsEl, statusEl, session });
+  actionsEl.replaceChildren();
 
   if (data.canEdit) {
     actionsEl.appendChild(makeButton('+ Tạo đội tuyển', 'primary-btn compact', () => openTeamModal(null, enums, statusEl, reload)));
@@ -77,6 +79,7 @@ export async function renderPlayersSection({ container, actionsEl, statusEl, ses
   const teams = teamsRes.ok ? teamsRes.data.teams : [];
   const canEdit = playersRes.data.canEdit;
   const reload = () => renderPlayersSection({ container, actionsEl, statusEl, session });
+  actionsEl.replaceChildren();
 
   if (canEdit && teams.length > 0) {
     actionsEl.appendChild(makeButton('+ Thêm tuyển thủ', 'primary-btn compact', () => openPlayerModal(null, teams, enums, statusEl, reload)));
@@ -97,7 +100,8 @@ export async function renderPlayersSection({ container, actionsEl, statusEl, ses
       const act = document.createElement('div');
       act.className = 'inline-actions';
       act.append(
-        makeButton('Sửa / HĐ', 'btn-sm', () => openPlayerModal(p, teams, enums, statusEl, reload)),
+        makeButton('Sửa hồ sơ', 'btn-sm', () => openPlayerModal(p, teams, enums, statusEl, reload)),
+        contractActions(p, teams, statusEl, reload),
         makeButton('Xóa', 'btn-sm danger', async () => {
           clearStatus(statusEl);
           const res = await delJson(`/portal-api/players/${p.id}`);
@@ -119,18 +123,15 @@ export async function renderPlayersSection({ container, actionsEl, statusEl, ses
 
 function openPlayerModal(player, teams, enums, statusEl, reload) {
   openModal({
-    title: player ? `Hồ sơ & Hợp đồng: ${player.nickname || player.name}` : 'Thêm tuyển thủ mới',
+    title: player ? `Hồ sơ: ${player.nickname || player.name}` : 'Thêm tuyển thủ mới',
     fields: [
       { name: 'name', label: 'Họ và tên', value: player?.name || '', required: true },
       { name: 'nickname', label: 'Nickname (IGN)', value: player?.nickname || '', required: true },
       { name: 'inGameRole', label: 'Vị trí thi đấu', value: player?.inGameRole || '' },
-      { name: 'teamId', label: 'Đội tuyển trực thuộc', type: 'select', value: player?.teamId || teams[0]?.id || '', required: true, options: teams.map((t) => ({ value: t.id, label: t.name })) },
+      ...(!player ? [{ name: 'teamId', label: 'Đội tuyển trực thuộc', type: 'select', required: true, options: teams.map((t) => ({ value: t.id, label: t.name })) }] : []),
       { name: 'email', label: 'Email', type: 'email', value: player?.email || '' },
       { name: 'phone', label: 'Số điện thoại', type: 'tel', value: player?.phone || '' },
       { name: 'dateOfBirth', label: 'Ngày sinh (≥ 14 tuổi)', type: 'date', value: player?.dateOfBirth ? String(player.dateOfBirth).slice(0, 10) : '' },
-      { name: 'contractStatus', label: 'Trạng thái hợp đồng', type: 'select', value: player?.contractStatus || '', options: [{ value: '', label: 'Chưa ký' }, ...(enums.contractStatus || [])] },
-      { name: 'contractStartDate', label: 'Ngày bắt đầu HĐ', type: 'date', value: player?.contractStartDate ? String(player.contractStartDate).slice(0, 10) : '' },
-      { name: 'contractEndDate', label: 'Ngày kết thúc HĐ', type: 'date', value: player?.contractEndDate ? String(player.contractEndDate).slice(0, 10) : '' },
     ],
     onSubmit: async (vals, showErr) => {
       const res = player ? await patchJson(`/portal-api/players/${player.id}`, vals) : await postJson('/portal-api/players', vals);
@@ -160,16 +161,21 @@ export async function renderApplicationsSection({ container, statusEl }) {
               setStatus(statusEl, 'success', res.data.message);
               await reload();
             }),
-            makeButton('Từ chối', 'btn-sm danger', async () => {
-              const res = await postJson('/portal-api/teamops/decide', { applicationId: a.id, action: 'REJECT' });
-              if (!res.ok) return setStatus(statusEl, 'error', res.data.error);
-              setStatus(statusEl, 'success', res.data.message);
-              await reload();
-            })
+            makeButton('Từ chối', 'btn-sm danger', () => openModal({
+              title: `Từ chối đơn của ${a.player_nickname || a.player_name}`,
+              fields: [{ name: 'reason', label: 'Lý do gửi cho tuyển thủ', required: true }],
+              submitLabel: 'Từ chối đơn',
+              async onSubmit({ reason }, showErr) {
+                const res = await postJson('/portal-api/teamops/decide', { applicationId: a.id, action: 'REJECT', reason });
+                if (!res.ok) { showErr(res.data.error); return false; }
+                setStatus(statusEl, 'success', res.data.message);
+                await reload();
+              },
+            }))
           );
           return w;
         })()
-      : 'Đã xử lý';
+      : a.rejection_reason || 'Đã xử lý';
 
     return [`${a.player_name || ''} (${a.player_email})`, `${a.player_nickname || ''} • ${a.player_role || '—'}`, a.team_name || '—', a.message || '—', makeTag(a.status, color), act];
   });

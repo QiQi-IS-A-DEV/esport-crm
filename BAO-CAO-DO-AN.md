@@ -15,7 +15,7 @@ Một tổ chức eSports cần biết ai đang thuộc đội nào, hợp đồ
 | Player | Hồ sơ, hợp đồng, gửi và rút đơn | Cá nhân |
 | Team Operations Staff | Đội, tuyển thủ, quyết định nhận người | Đội được giao |
 | Partnership Staff | Nhà tài trợ, người liên hệ, cập nhật cơ hội | Theo phân công và quyền từng bản ghi |
-| Partnership Manager | Phân công, đánh giá, yêu cầu sửa | Theo phạm vi quản lý |
+| Partnership Manager | Xem toàn bộ pipeline, báo cáo; phân công, đánh giá | Thao tác trên cơ hội chung hoặc đội được giao |
 | Admin | Duyệt quyền, khóa tài khoản, gán đội, xem nhật ký, mở Twenty | Toàn hệ thống |
 
 Player đăng ký được kích hoạt ngay. Nhân viên và quản lý cần Admin duyệt. Pending Member là trạng thái chờ, không phải vai trò vận hành. Menu giúp chọn chức năng; [backend](backend/src/utils/scope.js) mới là nơi kiểm tra quyền và phạm vi dữ liệu.
@@ -24,11 +24,15 @@ Player đăng ký được kích hoạt ngay. Nhân viên và quản lý cần A
 
 Tuyển thủ chọn đội và gửi lời nhắn → đơn chờ xử lý → nhân viên phụ trách nhận hoặc từ chối → tuyển thủ xem kết quả. Trong lúc chờ, người gửi có thể rút đơn. Dữ liệu hồ sơ, đội và thời hạn hợp đồng hỗ trợ việc rà soát đội hình. Duyệt đơn và ký hợp đồng là hai nghiệp vụ riêng.
 
+Trong bản cập nhật Portal, mỗi cặp tuyển thủ và đội chỉ có một đơn đang chờ. Khi duyệt, hệ thống khóa hồ sơ tuyển thủ, kiểm tra lại đơn, ghi nhận thành viên chưa ký hợp đồng và hủy các đơn còn chờ khác trong cùng giao dịch. Khi từ chối, người duyệt gửi kèm lý do. Không thể chuyển trực tiếp tuyển thủ đang có hợp đồng hiệu lực. Trạng thái hết hạn được tính khi đọc, kể cả khi không có cập nhật kể từ ngày kết thúc. Nhân viên xử lý việc rời đội hoặc chuyển đội riêng, có lưu lịch sử.
+
 **Hình minh họa:** đặt cạnh nhau lịch sử đơn của Player và danh sách đơn của Team Operations. Dùng cùng một tên đội giả để khán giả theo dõi.
 
 ## 4. Từ nhà tài trợ đến cơ hội ký kết
 
 Ví dụ minh họa: một doanh nghiệp đề xuất tài trợ giải đấu. Nhân viên tạo hồ sơ doanh nghiệp, chọn người liên hệ và ghi giá trị cơ hội. Quản lý phân công, đánh giá hoặc yêu cầu chỉnh sửa. Phân biệt giá trị cơ hội với doanh thu đã ký.
+
+Màn hình [Báo cáo tài trợ](docs/reports.md) tổng hợp giá trị USD của hợp đồng Ký Kết theo ngày bắt đầu, không phản ánh dòng tiền thực thu. Tỷ lệ ký trên tổng cơ hội khác với tỷ lệ ký trên số cơ hội đã chốt. Báo cáo theo nhân viên dùng người phụ trách hiện tại; kết quả có thể thay đổi khi phân công lại.
 
 [Quy tắc SQL](database/esports-business-logic.sql) kiểm tra người liên hệ thuộc đúng doanh nghiệp, ngày kết thúc không trước ngày bắt đầu và giá trị không âm. Khi chuyển sang Ký Kết cần có doanh nghiệp, số tiền dương và đủ hai mốc ngày. Đây là quy tắc trong mã nguồn; việc áp dụng phụ thuộc schema của workspace.
 
@@ -54,7 +58,7 @@ Mỗi EC2 ứng dụng chạy ba container: Portal Node.js phục vụ HTML/CSS/
 ## 6. Mô hình dữ liệu và phiên
 
 - Workspace Twenty: đội – tuyển thủ; doanh nghiệp – người liên hệ – cơ hội. Một đội có nhiều tuyển thủ; một doanh nghiệp có thể có nhiều người liên hệ và cơ hội.
-- [Các bảng Portal](backend/src/db/schema.js): tài khoản tuyển thủ, yêu cầu cấp quyền, phạm vi đội, đơn gia nhập, đánh giá cơ hội, trạng thái tài khoản và nhật ký.
+- [Các bảng Portal](backend/src/db/schema.js): tài khoản tuyển thủ, yêu cầu cấp quyền, phạm vi đội, đơn gia nhập, đánh giá cơ hội, trạng thái tài khoản, nhật ký và [lịch sử đội, hợp đồng](backend/src/db/rosterSql.js).
 - [Phiên](backend/src/modules/auth/sessionStore.js): trình duyệt giữ cookie HttpOnly chứa mã phiên đã ký. Các máy đọc cùng dữ liệu phiên mã hóa trong Redis, hạn 4 giờ. Vì vậy đổi máy phục vụ không đòi hỏi tạo lại phiên. Redis gặp sự cố vẫn ảnh hưởng cả hai máy.
 
 ## 7. Máy mới vào cụm như thế nào?
@@ -95,12 +99,19 @@ Ngày 21/12/2026 lúc 17:33:48 UTC, dừng B khi chưa rút khỏi ALB. Từ A g
 
 ### Phạm vi frontend để tiếp tục làm việc
 
-Bản GitHub bổ sung Thông báo → màn hình xử lý theo vai trò, Admin → Đơn xin gia nhập đội, Player → Hồ sơ → Đổi mật khẩu. Các bổ sung này đã kiểm tra với dữ liệu giả lập cho Player và Admin, chưa triển khai lên AMI của demo AWS.
+Bản GitHub bổ sung màn hình thông báo theo vai trò, duyệt đơn và khóa tài khoản tuyển thủ cho Admin, đổi mật khẩu và lịch sử cho Player, quản lý hợp đồng và báo cáo tài trợ. Đã kiểm tra việc hiển thị 8 màn hình Player và Admin với DOM mô phỏng và API cục bộ. Chưa triển khai bản này lên AMI của demo AWS.
+
+Kiểm tra bổ sung trên một máy: hai tiến trình Portal độc lập, mỗi tiến trình dùng một kết nối PostgreSQL, chia sẻ Redis 7 thật và dùng Twenty mô phỏng. Duyệt cùng đơn và duyệt hai đơn khác đội đều cho một kết quả 200, một 409 và đúng một lần gia nhập. Khóa tài khoản qua tiến trình A làm phiên trên B trả 401.
+
+Bản cập nhật nghiệp vụ đã qua 15/15 [ca kiểm thử tích hợp](backend/test/portal.test.js) cho 5 vai trò trên PostgreSQL 17 cục bộ, dùng API Twenty và Redis mô phỏng. Khi hai đội cùng duyệt một người, một yêu cầu thành công, yêu cầu còn lại nhận 409. Khi trùng nickname, giao dịch được hoàn tác và đơn vẫn chờ duyệt.
+
+Trước khi chạy trên hai EC2, cần cập nhật [trigger của workspace](database/esports-business-logic.sql), chạy [khởi tạo bảng Portal](backend/src/db/schema.js) một lần với `seed: false` và cập nhật ảnh Portal trên cả hai máy. Nếu nhiều tài khoản trỏ tới cùng một hồ sơ, bước nâng cấp sẽ dừng để kiểm tra chủ sở hữu. Kết quả phục hồi của phiên demo cũ không chứng minh các luồng mới đã chạy trên AWS.
 
 | Phần | Mã nguồn | Nội dung còn cần rà soát |
 | --- | --- | --- |
 | Menu và thông báo | [main.js](frontend/js/main.js), [API](frontend/js/api.js) | Đối chiếu thông báo bằng tài khoản thật của ba vai trò nhân viên và quản lý |
-| Đội và tuyển thủ | [teamopsView](frontend/js/views/teamopsView.js), [playerView](frontend/js/views/playerView.js) | Trạng thái không có đội mở, tránh gửi đơn lặp |
+| Đội và tuyển thủ | [teamopsView](frontend/js/views/teamopsView.js), [playerView](frontend/js/views/playerView.js), [hợp đồng](frontend/js/views/contracts.js) | Kiểm tra lịch sử chuyển đội trên thiết bị di động |
+| Báo cáo | [reportsView](frontend/js/views/reportsView.js), [API](docs/reports.md) | Đối chiếu số liệu và ngày trên dữ liệu demo |
 | Tài trợ và quản trị | [partnershipView](frontend/js/views/partnershipView.js), [adminView](frontend/js/views/adminView.js) | Lọc danh sách dài, kiểm tra bảng trên màn hình nhỏ |
 | Giao diện chung | [HTML](frontend/index.html), [CSS](frontend/css/), [modal](frontend/js/modal.js) | Kiểm tra bàn phím, lỗi mạng và phiên hết hạn |
 

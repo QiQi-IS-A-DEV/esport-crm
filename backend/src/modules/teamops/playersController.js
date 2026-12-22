@@ -1,11 +1,14 @@
 'use strict';
 
-const { ROLES, ENUM_OPTIONS } = require('../../config/env');
+const { ROLES } = require('../../config/env');
 const { pool, getWorkspaceMeta } = require('../../db/pool');
 const { sendJson, readJsonBody, isUuid } = require('../../utils/http');
-const { requireAuth, getAllowedTeamIds, isTeamAllowed, logAudit } = require('../../utils/scope');
-
-const VALID_CONTRACT_STATUSES = new Set(ENUM_OPTIONS.contractStatus.map((o) => o.value));
+const { requireAuth, getAllowedTeamIds } = require('../../utils/scope');
+const { revokeSessionsForEmail } = require('../auth/sessionStore');
+const {
+  RosterError, effectiveStatus, mutate, lockPlayer, checkScope, receivingTeam, audit, recordHistory,
+  changeTeam, cancelPending,
+} = require('./roster');
 
 async function handleListPlayers(req, res) {
   const sess = await requireAuth(req, res, [ROLES.ADMIN, ROLES.TEAM_OPS, ROLES.PARTNERSHIP_MANAGER]);
@@ -13,7 +16,6 @@ async function handleListPlayers(req, res) {
 
   const url = new URL(req.url, 'http://localhost');
   const filterTeamId = url.searchParams.get('teamId');
-  const includeFreeAgents = url.searchParams.get('includeFreeAgents') === 'true' && (sess.roleLabel === ROLES.ADMIN || sess.roleLabel === ROLES.TEAM_OPS);
 
   const allowedTeamIds = await getAllowedTeamIds(sess);
   const ws = await getWorkspaceMeta();
@@ -23,14 +25,15 @@ async function handleListPlayers(req, res) {
   const clauses = [`p."deletedAt" IS NULL`];
 
   if (allowedTeamIds !== null) {
-    if (allowedTeamIds.length === 0 && !includeFreeAgents) {
+    if (allowedTeamIds.length === 0) {
       return sendJson(res, 200, { players: [], canEdit: sess.roleLabel === ROLES.TEAM_OPS });
     }
     params.push(allowedTeamIds);
-    clauses.push(includeFreeAgents ? `(p."teamId" = ANY($${params.length}::uuid[]) OR p."teamId" IS NULL)` : `p."teamId" = ANY($${params.length}::uuid[])`);
+    clauses.push(`p."teamId" = ANY($${params.length}::uuid[])`);
   }
 
-  if (filterTeamId && isUuid(filterTeamId)) {
+  if (filterTeamId) {
+    if (!isUuid(filterTeamId)) return sendJson(res, 400, { error: 'teamId không hợp lệ.' });
     if (allowedTeamIds !== null && !allowedTeamIds.includes(filterTeamId)) {
       return sendJson(res, 403, { error: 'Bạn không có quyền xem tuyển thủ của đội này.' });
     }
@@ -41,7 +44,8 @@ async function handleListPlayers(req, res) {
   const result = await pool.query(
     `SELECT p.id, p.name, p.nickname, p."inGameRole",
             p."emailPrimaryEmail" AS email, p."phonePrimaryPhoneNumber" AS phone,
-            p."dateOfBirth", p."contractStatus", p."contractStartDate", p."contractEndDate",
+            p."dateOfBirth"::date::text AS "dateOfBirth", ${effectiveStatus} AS "contractStatus",
+            p."contractStartDate"::date::text AS "contractStartDate", p."contractEndDate"::date::text AS "contractEndDate",
             p."teamId", t.name AS team_name, t."gameTitle" AS team_game
      FROM "${schema}"._player p
      LEFT JOIN "${schema}"._team t ON t.id = p."teamId" AND t."deletedAt" IS NULL
@@ -56,148 +60,209 @@ async function handleListPlayers(req, res) {
   });
 }
 
+function profile(body) {
+  const name = String(body.name || '').trim();
+  const nickname = String(body.nickname || '').trim();
+  if (name.length < 2 || !nickname) throw new RosterError(400, 'Vui lòng nhập họ tên và Nickname (IGN).');
+  return [
+    name, nickname, String(body.inGameRole || '').trim() || null,
+    String(body.email || '').trim().toLowerCase() || null, String(body.phone || '').trim() || null,
+    body.dateOfBirth || null,
+  ];
+}
+
+function isDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function validateDates(start, end, today) {
+  if (!isDate(start) || !isDate(end) || end < start || end < today) {
+    throw new RosterError(400, 'Cần đủ hai ngày hợp lệ. Ngày kết thúc không được trước ngày bắt đầu hoặc trước hôm nay.');
+  }
+}
+
 async function handleCreatePlayer(req, res) {
   const sess = await requireAuth(req, res, [ROLES.ADMIN, ROLES.TEAM_OPS]);
   if (!sess) return;
-
   const body = await readJsonBody(req);
-  const name = String(body.name || '').trim();
-  const nickname = String(body.nickname || '').trim();
-  const inGameRole = String(body.inGameRole || '').trim();
-  const email = String(body.email || '').trim().toLowerCase();
-  const phone = String(body.phone || '').trim();
-  const dateOfBirth = body.dateOfBirth ? String(body.dateOfBirth).trim() : null;
-  const teamId = body.teamId ? String(body.teamId).trim() : null;
-  const contractStatus = body.contractStatus ? String(body.contractStatus).trim() : null;
-  const contractStartDate = body.contractStartDate ? String(body.contractStartDate).trim() : null;
-  const contractEndDate = body.contractEndDate ? String(body.contractEndDate).trim() : null;
-
-  if (name.length < 2 || !nickname) {
-    return sendJson(res, 400, { error: 'Vui lòng nhập đầy đủ Họ tên và Nickname (IGN).' });
-  }
-  if (contractStatus && !VALID_CONTRACT_STATUSES.has(contractStatus)) {
-    return sendJson(res, 400, { error: 'Trạng thái hợp đồng không hợp lệ.' });
-  }
-  if (sess.roleLabel === ROLES.TEAM_OPS && (!teamId || !(await isTeamAllowed(sess, teamId)))) {
-    return sendJson(res, 403, { error: 'Team Operations Staff chỉ được thêm tuyển thủ vào đội mình phụ trách.' });
-  }
+  const teamId = body.teamId || null;
   if (teamId && !isUuid(teamId)) return sendJson(res, 400, { error: 'teamId không hợp lệ.' });
 
-  const ws = await getWorkspaceMeta();
-  try {
-    const ins = await pool.query(
-      `INSERT INTO "${ws.databaseSchema}"._player (
+  return mutate(res, async (client, schema) => {
+    const fields = profile(body);
+    await checkScope(client, sess, teamId);
+    if (teamId) await receivingTeam(client, schema, teamId);
+    if (body.contractStatus || body.contractStartDate || body.contractEndDate) {
+      if (!teamId || body.contractStatus !== 'ACTIVE') {
+        throw new RosterError(400, 'Hợp đồng mới cần đội tuyển và trạng thái ACTIVE.');
+      }
+      const { rows: [clock] } = await client.query('SELECT CURRENT_DATE::text AS today');
+      validateDates(body.contractStartDate, body.contractEndDate, clock.today);
+    }
+
+    const { rows: [player] } = await client.query(
+      `INSERT INTO "${schema}"._player (
          name, nickname, "inGameRole", "emailPrimaryEmail", "phonePrimaryPhoneNumber",
          "dateOfBirth", "teamId", "contractStatus", "contractStartDate", "contractEndDate",
          "createdBySource", "createdByName", "createdByWorkspaceMemberId",
          "updatedBySource", "updatedByName", "updatedByWorkspaceMemberId"
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'MANUAL', $11, $12, 'MANUAL', $11, $12)
-       RETURNING id, name, nickname`,
-      [
-        name, nickname, inGameRole || null, email || null, phone || null,
-        dateOfBirth, teamId, contractStatus, contractStartDate, contractEndDate,
-        sess.fullName, sess.memberId || null,
-      ]
+       RETURNING id, name, nickname, "teamId", "contractStatus",
+         "contractStartDate"::date::text AS "contractStartDate", "contractEndDate"::date::text AS "contractEndDate"`,
+      [...fields, teamId, body.contractStatus || null, body.contractStartDate || null,
+        body.contractEndDate || null, sess.fullName, sess.memberId || null]
     );
-    await logAudit({ actorEmail: sess.email, actorRole: sess.roleLabel, action: 'CREATE_PLAYER', targetType: 'PLAYER', targetId: ins.rows[0].id, details: { name, nickname, teamId } });
-    return sendJson(res, 201, { player: ins.rows[0], message: `Đã thêm tuyển thủ "${nickname}".` });
-  } catch (err) {
-    return sendJson(res, 400, { error: `Không thể thêm tuyển thủ: ${err.message}` });
+    if (teamId) await recordHistory(client, sess, 'JOIN', null, { id: player.id, teamId });
+    if (player.contractStatus) await recordHistory(client, sess, 'SIGN', { id: player.id, teamId }, player);
+    await audit(client, sess, 'CREATE_PLAYER', 'PLAYER', player.id, { nickname: player.nickname, teamId });
+    return { player, message: `Đã thêm tuyển thủ "${player.nickname}".` };
+  }, 201);
+}
+
+// Older clients submit the whole form. A status change must follow the same lifecycle as an explicit action.
+function formAction(player, body, teamId) {
+  if (teamId !== player.teamId) return teamId ? 'TRANSFER' : 'EXIT';
+  const status = Object.hasOwn(body, 'contractStatus') ? body.contractStatus || null : player.contractStatus;
+  const datesUnchanged = ['contractStartDate', 'contractEndDate'].every(
+    key => !Object.hasOwn(body, key) || (body[key] || null) === player[key]
+  );
+  if (status === player.contractStatus && datesUnchanged) return null;
+  if (status === 'TERMINATED' && datesUnchanged) return 'TERMINATE';
+  if (status === 'ACTIVE') return player.contractStatus === 'ACTIVE' ? 'RENEW' : 'SIGN';
+  throw new RosterError(409, 'Không thể sửa trực tiếp lịch sử hợp đồng. Hãy ký, gia hạn hoặc chấm dứt hợp đồng.');
+}
+
+async function updateContract(client, schema, sess, player, action, body, reason) {
+  const active = player.contractStatus === 'ACTIVE';
+  const next = { ...player };
+  if (action === 'TERMINATE') {
+    if (!active) throw new RosterError(409, 'Không có hợp đồng đang hiệu lực để chấm dứt.');
+    next.contractStatus = 'TERMINATED';
+  } else {
+    if (!player.teamId) throw new RosterError(409, 'Tuyển thủ cần có đội trước khi ký hợp đồng.');
+    await receivingTeam(client, schema, player.teamId);
+    if (action === 'SIGN') {
+      if (active) throw new RosterError(409, 'Tuyển thủ đang có hợp đồng. Hãy dùng chức năng gia hạn.');
+      next.contractStartDate = body.contractStartDate;
+    } else if (action === 'RENEW') {
+      if ((!active && player.contractStatus !== 'EXPIRED') || !player.contractEndDate) {
+        throw new RosterError(409, 'Không có hợp đồng phù hợp để gia hạn.');
+      }
+      if ((body.contractStartDate && body.contractStartDate !== player.contractStartDate)
+         || body.contractEndDate <= player.contractEndDate) {
+        throw new RosterError(400, 'Gia hạn phải giữ ngày bắt đầu và tăng ngày kết thúc.');
+      }
+    } else {
+      throw new RosterError(400, 'Thao tác hợp đồng không hợp lệ.');
+    }
+    next.contractStatus = 'ACTIVE';
+    next.contractEndDate = body.contractEndDate;
+    validateDates(next.contractStartDate, next.contractEndDate, player.today);
   }
+
+  await client.query(
+    `UPDATE "${schema}"._player SET "contractStatus" = $1, "contractStartDate" = $2,
+       "contractEndDate" = $3, "updatedAt" = now(), "updatedByName" = $4, "updatedByWorkspaceMemberId" = $5
+     WHERE id = $6`,
+    [next.contractStatus, next.contractStartDate, next.contractEndDate, sess.fullName, sess.memberId || null, player.id]
+  );
+  await recordHistory(client, sess, action, player, next, reason);
 }
 
 async function handleUpdatePlayer(req, res, params) {
   const sess = await requireAuth(req, res, [ROLES.ADMIN, ROLES.TEAM_OPS]);
   if (!sess) return;
-
-  const playerId = params.id;
-  if (!isUuid(playerId)) return sendJson(res, 400, { error: 'playerId không hợp lệ.' });
-
-  const ws = await getWorkspaceMeta();
-  const schema = ws.databaseSchema;
-  const curRes = await pool.query(
-    `SELECT id, "teamId" FROM "${schema}"._player WHERE id = $1 AND "deletedAt" IS NULL`,
-    [playerId]
-  );
-  if (curRes.rows.length === 0) return sendJson(res, 404, { error: 'Không tìm thấy tuyển thủ.' });
-
-  const currentTeamId = curRes.rows[0].teamId;
-  if (sess.roleLabel === ROLES.TEAM_OPS && currentTeamId && !(await isTeamAllowed(sess, currentTeamId))) {
-    return sendJson(res, 403, { error: 'Tuyển thủ này không thuộc đội tuyển bạn phụ trách.' });
-  }
-
+  if (!isUuid(params.id)) return sendJson(res, 400, { error: 'playerId không hợp lệ.' });
   const body = await readJsonBody(req);
-  const name = String(body.name || '').trim();
-  const nickname = String(body.nickname || '').trim();
-  const inGameRole = String(body.inGameRole || '').trim();
-  const email = String(body.email || '').trim().toLowerCase();
-  const phone = String(body.phone || '').trim();
-  const dateOfBirth = body.dateOfBirth ? String(body.dateOfBirth).trim() : null;
-  const targetTeamId = body.teamId ? String(body.teamId).trim() : null;
-  const contractStatus = body.contractStatus ? String(body.contractStatus).trim() : null;
-  const contractStartDate = body.contractStartDate ? String(body.contractStartDate).trim() : null;
-  const contractEndDate = body.contractEndDate ? String(body.contractEndDate).trim() : null;
+  const requested = String(body.action || '').trim().toUpperCase();
+  const reason = String(body.reason || '').trim() || null;
+  if (reason?.length > 500) return sendJson(res, 400, { error: 'Lý do tối đa 500 ký tự.' });
+  if (body.teamId && !isUuid(body.teamId)) return sendJson(res, 400, { error: 'teamId không hợp lệ.' });
 
-  if (name.length < 2 || !nickname) return sendJson(res, 400, { error: 'Họ tên và Nickname không được để trống.' });
-  if (contractStatus && !VALID_CONTRACT_STATUSES.has(contractStatus)) {
-    return sendJson(res, 400, { error: 'Trạng thái hợp đồng không hợp lệ.' });
-  }
-  if (sess.roleLabel === ROLES.TEAM_OPS && !currentTeamId && !targetTeamId) {
-    return sendJson(res, 403, { error: 'Vui lòng chọn một đội tuyển thuộc phạm vi của bạn để tiếp nhận tuyển thủ tự do.' });
-  }
-  if (targetTeamId && (!isUuid(targetTeamId) || !(await isTeamAllowed(sess, targetTeamId)))) {
-    return sendJson(res, 403, { error: 'Không thể chuyển tuyển thủ sang đội ngoài phạm vi phụ trách.' });
-  }
-
-  try {
-    await pool.query(
-      `UPDATE "${schema}"._player
-       SET name = $1, nickname = $2, "inGameRole" = $3, "emailPrimaryEmail" = $4,
-           "phonePrimaryPhoneNumber" = $5, "dateOfBirth" = $6, "teamId" = $7,
-           "contractStatus" = $8, "contractStartDate" = $9, "contractEndDate" = $10,
-           "updatedAt" = now(), "updatedByName" = $11, "updatedByWorkspaceMemberId" = $12
-       WHERE id = $13 AND "deletedAt" IS NULL`,
-      [
-        name, nickname, inGameRole || null, email || null, phone || null,
-        dateOfBirth, targetTeamId, contractStatus, contractStartDate, contractEndDate,
-        sess.fullName, sess.memberId || null, playerId,
-      ]
-    );
-    await logAudit({ actorEmail: sess.email, actorRole: sess.roleLabel, action: 'UPDATE_PLAYER', targetType: 'PLAYER', targetId: playerId, details: { nickname, contractStatus, teamId: targetTeamId } });
-    return sendJson(res, 200, { message: `Đã cập nhật hồ sơ & hợp đồng cho "${nickname}".` });
-  } catch (err) {
-    return sendJson(res, 400, { error: `Không thể cập nhật: ${err.message}` });
-  }
+  return mutate(res, async (client, schema) => {
+    const player = await lockPlayer(client, schema, params.id);
+    await checkScope(client, sess, player.teamId);
+    const teamId = requested === 'EXIT' ? null :
+      Object.hasOwn(body, 'teamId') ? (body.teamId || '').toLowerCase() || null : player.teamId;
+    const action = requested || formAction(player, body, teamId);
+    if (action === 'TRANSFER' || action === 'EXIT') {
+      if (teamId === player.teamId || (action === 'TRANSFER' && !teamId)) {
+        throw new RosterError(400, 'Vui lòng chọn đội đích khác đội hiện tại.');
+      }
+      if (teamId) {
+        await checkScope(client, sess, teamId);
+        await receivingTeam(client, schema, teamId);
+      }
+      if (body.contractStatus === 'ACTIVE') throw new RosterError(409, 'Hãy ký hợp đồng sau khi chuyển đội.');
+      await changeTeam(client, schema, sess, player, teamId, reason);
+    } else if (action) {
+      if (teamId !== player.teamId) throw new RosterError(409, 'Không thể thay đổi đội khi xử lý hợp đồng.');
+      await updateContract(client, schema, sess, player, action, body, reason);
+    }
+    if (!requested && (!action || Object.hasOwn(body, 'name') || Object.hasOwn(body, 'nickname'))) {
+      await client.query(
+        `UPDATE "${schema}"._player SET name = $1, nickname = $2, "inGameRole" = $3,
+         "emailPrimaryEmail" = $4, "phonePrimaryPhoneNumber" = $5, "dateOfBirth" = $6,
+         "updatedAt" = now(), "updatedByName" = $7, "updatedByWorkspaceMemberId" = $8 WHERE id = $9`,
+        [...profile(body), sess.fullName, sess.memberId || null, player.id]
+      );
+    }
+    await audit(client, sess, 'UPDATE_PLAYER', 'PLAYER', player.id, { action, teamId, reason });
+    return { message: 'Đã cập nhật hồ sơ tuyển thủ.' };
+  });
 }
 
 async function handleDeletePlayer(req, res, params) {
   const sess = await requireAuth(req, res, [ROLES.ADMIN, ROLES.TEAM_OPS]);
   if (!sess) return;
+  if (!isUuid(params.id)) return sendJson(res, 400, { error: 'playerId không hợp lệ.' });
 
-  const playerId = params.id;
-  if (!isUuid(playerId)) return sendJson(res, 400, { error: 'playerId không hợp lệ.' });
-
-  const ws = await getWorkspaceMeta();
-  const schema = ws.databaseSchema;
-  const curRes = await pool.query(
-    `SELECT id, nickname, "teamId" FROM "${schema}"._player WHERE id = $1 AND "deletedAt" IS NULL`,
-    [playerId]
-  );
-  if (curRes.rows.length === 0) return sendJson(res, 404, { error: 'Không tìm thấy tuyển thủ.' });
-
-  const currentTeamId = curRes.rows[0].teamId;
-  if (sess.roleLabel === ROLES.TEAM_OPS && (!currentTeamId || !(await isTeamAllowed(sess, currentTeamId)))) {
-    return sendJson(res, 403, { error: 'Không có quyền xóa tuyển thủ ngoài đội phụ trách.' });
-  }
-
-  await pool.query(`UPDATE "${schema}"._player SET "deletedAt" = now(), "updatedAt" = now() WHERE id = $1`, [playerId]);
-  await logAudit({ actorEmail: sess.email, actorRole: sess.roleLabel, action: 'DELETE_PLAYER', targetType: 'PLAYER', targetId: playerId, details: { nickname: curRes.rows[0].nickname } });
-  return sendJson(res, 200, { message: `Đã xóa tuyển thủ "${curRes.rows[0].nickname}".` });
+  return mutate(res, async (client, schema) => {
+    const player = await lockPlayer(client, schema, params.id);
+    await checkScope(client, sess, player.teamId);
+    await client.query(`UPDATE "${schema}"._player SET "deletedAt" = now(), "updatedAt" = now() WHERE id = $1`, [player.id]);
+    const accounts = await client.query(
+      `UPDATE public.portal_player_accounts SET is_active = false, updated_at = now()
+       WHERE player_id = $1 RETURNING email`, [player.id]
+    );
+    await cancelPending(client, player.id, 'system-player-deleted');
+    await recordHistory(client, sess, 'DELETE', player, null);
+    await audit(client, sess, 'DELETE_PLAYER', 'PLAYER', player.id, { nickname: player.nickname });
+    for (const account of accounts.rows) await revokeSessionsForEmail(account.email);
+    return { message: `Đã xóa tuyển thủ "${player.nickname}".` };
+  });
 }
 
-module.exports = {
-  handleListPlayers,
-  handleCreatePlayer,
-  handleUpdatePlayer,
-  handleDeletePlayer,
-};
+async function handlePlayerHistory(req, res, params) {
+  const sess = await requireAuth(req, res, [ROLES.ADMIN, ROLES.TEAM_OPS, ROLES.PLAYER]);
+  if (!sess) return;
+  if (!isUuid(params.id)) return sendJson(res, 400, { error: 'playerId không hợp lệ.' });
+  if (sess.roleLabel === ROLES.PLAYER && sess.playerId !== params.id.toLowerCase()) {
+    return sendJson(res, 403, { error: 'Bạn chỉ có thể xem lịch sử của mình.' });
+  }
+  const teams = sess.roleLabel === ROLES.TEAM_OPS ? await getAllowedTeamIds(sess) : null;
+  const { databaseSchema: schema } = await getWorkspaceMeta();
+  const { rows: [player] } = await pool.query(
+    `SELECT "teamId" FROM "${schema}"._player WHERE id = $1 AND ("deletedAt" IS NULL OR $2)`,
+    [params.id, sess.roleLabel === ROLES.ADMIN]
+  );
+  if (!player) return sendJson(res, 404, { error: 'Không tìm thấy tuyển thủ.' });
+  if (teams && !teams.includes(player.teamId)) return sendJson(res, 403, { error: 'Tuyển thủ nằm ngoài phạm vi phụ trách.' });
+
+  const { rows } = await pool.query(
+    `SELECT h.action, h.from_team_id, h.to_team_id, f.name AS from_team_name, t.name AS to_team_name,
+            h.before_contract, h.after_contract, h.reason, h.created_at
+     FROM public.portal_player_history h
+     LEFT JOIN "${schema}"._team f ON f.id = h.from_team_id
+     LEFT JOIN "${schema}"._team t ON t.id = h.to_team_id
+     WHERE h.player_id = $1 AND ($2::uuid[] IS NULL OR
+       ((h.from_team_id IS NULL OR h.from_team_id = ANY($2::uuid[])) AND
+        (h.to_team_id IS NULL OR h.to_team_id = ANY($2::uuid[]))))
+     ORDER BY h.id DESC`, [params.id, teams]
+  );
+  return sendJson(res, 200, { history: rows });
+}
+
+module.exports = { handleListPlayers, handleCreatePlayer, handleUpdatePlayer, handleDeletePlayer, handlePlayerHistory };

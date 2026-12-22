@@ -3,7 +3,9 @@
 const { ROLES, ENUM_OPTIONS } = require('../../config/env');
 const { pool, getWorkspaceMeta } = require('../../db/pool');
 const { sendJson, readJsonBody, isUuid } = require('../../utils/http');
-const { requireAuth, getAllowedTeamIds, isTeamAllowed, logAudit } = require('../../utils/scope');
+const { requireAuth, getAllowedTeamIds } = require('../../utils/scope');
+
+const { writePartnership, fail, optionalId, usdMicros, checkOwner, lockCompany } = require('./partnershipRules');
 
 const VALID_STAGES = new Set(ENUM_OPTIONS.opportunityStage.map((o) => o.value));
 const VALID_EVAL_STATUS = new Set(ENUM_OPTIONS.evaluationStatus.map((o) => o.value));
@@ -15,11 +17,13 @@ async function handleListOpportunities(req, res) {
   const ws = await getWorkspaceMeta();
   const schema = ws.databaseSchema;
 
+  const staff = sess.roleLabel === ROLES.PARTNERSHIP_STAFF;
   const [oppsRes, staffRes] = await Promise.all([
     pool.query(`
       SELECT o.id, o.name, o.stage,
-             COALESCE(o."amountAmountMicros", 0)::bigint / 1000000 AS amount_usd,
-             o."closeDate", o."contractStartDate", o."contractEndDate", o."contractDuration",
+             COALESCE(o."amountAmountMicros", 0)::numeric / 1000000 AS amount_usd,
+             o."closeDate"::date::text AS "closeDate", o."contractStartDate"::date::text AS "contractStartDate",
+             o."contractEndDate"::date::text AS "contractEndDate", o."contractDuration",
              o."committedBenefits", o."companyId" AS company_id, o."pointOfContactId" AS point_of_contact_id,
              o."ownerId" AS owner_id, o."createdByWorkspaceMemberId" AS created_by_member_id,
              c.name AS company_name,
@@ -36,34 +40,31 @@ async function handleListOpportunities(req, res) {
       LEFT JOIN public.portal_opportunity_reviews rev ON rev.opportunity_id = o.id
       LEFT JOIN "${schema}"._team t ON t.id = rev.team_id AND t."deletedAt" IS NULL
       WHERE o."deletedAt" IS NULL
+        AND ($1::boolean IS FALSE OR COALESCE(o."ownerId", o."createdByWorkspaceMemberId") = $2::uuid)
       ORDER BY o."createdAt" DESC
-    `),
+    `, [staff, sess.memberId]),
     pool.query(`
       SELECT wm.id, TRIM(CONCAT(COALESCE(wm."nameFirstName", ''), ' ', COALESCE(wm."nameLastName", ''))) AS full_name, wm."userEmail" AS email
       FROM "${schema}"."workspaceMember" wm
-      JOIN core."userWorkspace" uw ON uw."userId" = wm."userId"
+      JOIN core."userWorkspace" uw ON uw."userId" = wm."userId" AND uw."workspaceId" = $1
       JOIN core."roleTarget" rt ON rt."userWorkspaceId" = uw.id
       JOIN core.role r ON r.id = rt."roleId"
-      WHERE wm."deletedAt" IS NULL AND uw."deletedAt" IS NULL
+      LEFT JOIN public.portal_user_status st ON st.workspace_member_id = wm.id
+      WHERE st.is_active IS DISTINCT FROM FALSE AND wm."deletedAt" IS NULL AND uw."deletedAt" IS NULL
         AND r.label IN ('Partnership Staff', 'Partnership Manager')
       ORDER BY wm."createdAt" ASC
-    `),
+    `, [ws.id]),
   ]);
 
   const allowedTeams = await getAllowedTeamIds(sess);
-  const visibleRows = oppsRes.rows.filter((o) => {
-    if (sess.roleLabel !== ROLES.PARTNERSHIP_MANAGER || allowedTeams === null) return true;
-    return !o.team_id || allowedTeams.includes(o.team_id);
-  });
-
-  const rows = visibleRows.map((o) => {
-    const canEdit = sess.roleLabel === ROLES.ADMIN || (
-      sess.roleLabel === ROLES.PARTNERSHIP_STAFF && sess.memberId && (
-        o.owner_id ? o.owner_id === sess.memberId : (!o.created_by_member_id || o.created_by_member_id === sess.memberId)
-      )
-    );
-    return { ...o, amount_usd: Number(o.amount_usd || 0), canEdit };
-  });
+  const rows = oppsRes.rows.map((o) => ({
+    ...o,
+    amount_usd: Number(o.amount_usd || 0),
+    canEdit: sess.roleLabel === ROLES.ADMIN || staff,
+    canAssignAndEvaluate: sess.roleLabel === ROLES.ADMIN || (
+      sess.roleLabel === ROLES.PARTNERSHIP_MANAGER && (!o.team_id || allowedTeams.includes(o.team_id))
+    ),
+  }));
 
   const pipelineSummary = ENUM_OPTIONS.opportunityStage.map((st) => {
     const matching = rows.filter((r) => r.stage === st.value);
@@ -85,263 +86,225 @@ async function handleListOpportunities(req, res) {
   });
 }
 
-async function handleCreateOpportunity(req, res) {
-  const sess = await requireAuth(req, res, [ROLES.ADMIN, ROLES.PARTNERSHIP_STAFF]);
-  if (!sess) return;
-
-  const body = await readJsonBody(req);
-  const name = String(body.name || '').trim();
-  const stage = String(body.stage || 'NEW').trim();
-  const amountUsd = Number(body.amountUsd || 0);
-  const companyId = body.companyId ? String(body.companyId).trim() : null;
-  const pointOfContactId = body.pointOfContactId ? String(body.pointOfContactId).trim() : null;
-  const closeDate = body.closeDate ? String(body.closeDate).trim() : null;
-  const contractStartDate = body.contractStartDate ? String(body.contractStartDate).trim() : null;
-  const contractEndDate = body.contractEndDate ? String(body.contractEndDate).trim() : null;
-  const committedBenefits = String(body.committedBenefits || '').trim();
-  const teamId = body.teamId ? String(body.teamId).trim() : null;
-
-  if (name.length < 2) return sendJson(res, 400, { error: 'Tên cơ hội hợp tác tối thiểu 2 ký tự.' });
-  if (!VALID_STAGES.has(stage)) return sendJson(res, 400, { error: 'Giai đoạn Pipeline không hợp lệ.' });
-  if (companyId && !isUuid(companyId)) return sendJson(res, 400, { error: 'companyId không hợp lệ.' });
-  if (pointOfContactId && !isUuid(pointOfContactId)) return sendJson(res, 400, { error: 'pointOfContactId không hợp lệ.' });
-  if (teamId && !isUuid(teamId)) return sendJson(res, 400, { error: 'teamId không hợp lệ.' });
-
-  const ws = await getWorkspaceMeta();
-  const ownerId = sess.roleLabel === ROLES.PARTNERSHIP_STAFF ? sess.memberId : (isUuid(body.ownerId) ? body.ownerId : null);
-
-  try {
-    const ins = await pool.query(
-      `INSERT INTO "${ws.databaseSchema}".opportunity (
-         name, stage, "amountAmountMicros", "amountCurrencyCode", "closeDate",
-         "contractStartDate", "contractEndDate", "committedBenefits",
-         "companyId", "pointOfContactId", "ownerId",
-         "createdBySource", "createdByName", "createdByWorkspaceMemberId",
-         "updatedBySource", "updatedByName", "updatedByWorkspaceMemberId"
-       ) VALUES ($1, $2, $3, 'USD', $4, $5, $6, $7, $8, $9, $10, 'MANUAL', $11, $12, 'MANUAL', $11, $12)
-       RETURNING id, name, stage, "contractDuration"`,
-      [
-        name, stage, Math.round(amountUsd * 1000000), closeDate,
-        contractStartDate, contractEndDate, committedBenefits || null,
-        companyId, pointOfContactId, ownerId,
-        sess.fullName, sess.memberId || null,
-      ]
-    );
-    const created = ins.rows[0];
-    if (teamId) {
-      await pool.query(
-        `INSERT INTO public.portal_opportunity_reviews (opportunity_id, team_id) VALUES ($1, $2)
-         ON CONFLICT (opportunity_id) DO UPDATE SET team_id = EXCLUDED.team_id, updated_at = now()`,
-        [created.id, teamId]
-      );
-    }
-    await logAudit({ actorEmail: sess.email, actorRole: sess.roleLabel, action: 'CREATE_OPPORTUNITY', targetType: 'OPPORTUNITY', targetId: created.id, details: { name, stage, amountUsd } });
-    return sendJson(res, 201, { opportunity: created, message: `Đã tạo cơ hội "${name}".` });
-  } catch (err) {
-    return sendJson(res, 400, { error: `Không thể tạo cơ hội: ${err.message}` });
+function dateValue(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) ||
+      new Date(value).toISOString().slice(0, 10) !== value || value.startsWith('0000')) {
+    fail(400, 'Ngày không hợp lệ. Vui lòng dùng định dạng YYYY-MM-DD.');
   }
+  return value;
 }
 
-async function handleUpdateOpportunity(req, res, params) {
+async function checkTeam(db, schema, sess, teamId) {
+  if (!teamId) return;
+  if (sess.roleLabel !== ROLES.ADMIN) {
+    const scope = await db.query(
+      `SELECT 1 FROM public.portal_user_scopes WHERE workspace_member_id = $1 AND team_id = $2 FOR SHARE`,
+      [sess.memberId, teamId]
+    );
+    if (!scope.rows.length) fail(403, 'Đội tuyển nằm ngoài phạm vi phụ trách của bạn.');
+  }
+  const team = await db.query(`SELECT id FROM "${schema}"._team WHERE id = $1 AND "deletedAt" IS NULL FOR SHARE`, [teamId]);
+  if (!team.rows.length) fail(404, 'Không tìm thấy đội tuyển.');
+}
+
+// Serialize content changes, assignments, evaluations and deletions on the same
+// opportunity. Read the team after acquiring the lock to see the last assignment.
+async function lockOpportunity(db, schema, sess, id) {
+  const { rows: [row] } = await db.query(
+    `SELECT id, name, "ownerId", "createdByWorkspaceMemberId", "companyId", "pointOfContactId"
+     FROM "${schema}".opportunity WHERE id = $1 AND "deletedAt" IS NULL FOR UPDATE`, [id]
+  );
+  if (!row) fail(404, 'Không tìm thấy cơ hội.');
+  if (sess.roleLabel === ROLES.PARTNERSHIP_STAFF &&
+      (!sess.memberId || (row.ownerId ?? row.createdByWorkspaceMemberId) !== sess.memberId)) {
+    fail(403, 'Bạn không phụ trách cơ hội này.');
+  }
+  const review = await db.query(
+    `SELECT team_id FROM public.portal_opportunity_reviews WHERE opportunity_id = $1 FOR UPDATE`, [id]
+  );
+  row.teamId = review.rows[0]?.team_id ?? null;
+  if (sess.roleLabel === ROLES.PARTNERSHIP_MANAGER) await checkTeam(db, schema, sess, row.teamId);
+  return row;
+}
+
+async function setReviewPending(db, id, teamId) {
+  await db.query(
+    `INSERT INTO public.portal_opportunity_reviews (opportunity_id, team_id) VALUES ($1, $2)
+     ON CONFLICT (opportunity_id) DO UPDATE SET team_id = EXCLUDED.team_id,
+       evaluation_status = 'PENDING_REVIEW', evaluation_score = NULL, evaluation_note = '',
+       evaluated_by = NULL, evaluated_at = NULL, updated_at = now()`,
+    [id, teamId]
+  );
+}
+
+async function saveOpportunity(req, res, params) {
   const sess = await requireAuth(req, res, [ROLES.ADMIN, ROLES.PARTNERSHIP_STAFF]);
   if (!sess) return;
-  if (!isUuid(params.id)) return sendJson(res, 400, { error: 'ID cơ hội không hợp lệ.' });
-
-  const ws = await getWorkspaceMeta();
-  const schema = ws.databaseSchema;
-  const cur = await pool.query(
-    `SELECT id, "ownerId", "createdByWorkspaceMemberId" FROM "${schema}".opportunity WHERE id = $1 AND "deletedAt" IS NULL`,
-    [params.id]
-  );
-  if (cur.rows.length === 0) return sendJson(res, 404, { error: 'Không tìm thấy cơ hội.' });
-
-  const row = cur.rows[0];
-  const isOwner = sess.memberId && (
-    row.ownerId ? row.ownerId === sess.memberId : (!row.createdByWorkspaceMemberId || row.createdByWorkspaceMemberId === sess.memberId)
-  );
-  if (sess.roleLabel === ROLES.PARTNERSHIP_STAFF && !isOwner) {
-    return sendJson(res, 403, { error: 'Cơ hội này đang được phân công cho nhân viên khác phụ trách.' });
-  }
-
+  if (params && !isUuid(params.id)) return sendJson(res, 400, { error: 'ID cơ hội không hợp lệ.' });
   const body = await readJsonBody(req);
-  const name = String(body.name || '').trim();
-  const stage = String(body.stage || '').trim();
-  const amountUsd = Number(body.amountUsd || 0);
-  const companyId = body.companyId ? String(body.companyId).trim() : null;
-  const pointOfContactId = body.pointOfContactId ? String(body.pointOfContactId).trim() : null;
-  const closeDate = body.closeDate ? String(body.closeDate).trim() : null;
-  const contractStartDate = body.contractStartDate ? String(body.contractStartDate).trim() : null;
-  const contractEndDate = body.contractEndDate ? String(body.contractEndDate).trim() : null;
-  const committedBenefits = String(body.committedBenefits || '').trim();
-
-  if (name.length < 2 || !VALID_STAGES.has(stage)) {
-    return sendJson(res, 400, { error: 'Tên cơ hội hoặc giai đoạn không hợp lệ.' });
-  }
-
-  try {
-    const upd = await pool.query(
-      `UPDATE "${schema}".opportunity
-       SET name = $1, stage = $2, "amountAmountMicros" = $3, "closeDate" = $4,
-           "contractStartDate" = $5, "contractEndDate" = $6, "committedBenefits" = $7,
-           "companyId" = $8, "pointOfContactId" = $9,
+  return writePartnership(res, sess, async (db, ws) => {
+    const schema = ws.databaseSchema;
+    const prev = params ? await lockOpportunity(db, schema, sess, params.id) : null;
+    const name = String(body.name || '').trim();
+    const stage = String(body.stage || (prev ? '' : 'NEW')).trim();
+    if (name.length < 2 || !VALID_STAGES.has(stage)) fail(400, 'Tên cơ hội hoặc giai đoạn không hợp lệ.');
+    const amount = usdMicros(body.amountUsd);
+    const closeDate = dateValue(body.closeDate);
+    const start = dateValue(body.contractStartDate);
+    const end = dateValue(body.contractEndDate);
+    if (start && end && end < start) fail(400, 'Ngày kết thúc phải từ ngày bắt đầu hợp đồng trở đi.');
+    const benefits = String(body.committedBenefits || '').trim() || null;
+    let companyId = optionalId(body.companyId, 'companyId');
+    const contactId = optionalId(body.pointOfContactId, 'pointOfContactId');
+    if (contactId) {
+      const { rows: [person] } = await db.query(
+        `SELECT "companyId" FROM "${schema}".person WHERE id = $1 AND "deletedAt" IS NULL FOR SHARE`, [contactId]
+      );
+      if (!person) fail(404, 'Không tìm thấy người liên hệ.');
+      if (!person.companyId || (companyId && person.companyId !== companyId)) {
+        fail(400, 'Người đại diện phải thuộc công ty đã chọn.');
+      }
+      companyId = person.companyId;
+    }
+    if (stage === 'PROPOSAL' && (!companyId || BigInt(amount) <= 0n || !start || !end)) {
+      fail(400, 'Ký kết cần có công ty, giá trị dương, ngày bắt đầu và ngày kết thúc hợp đồng.');
+    }
+    if (companyId) {
+      // An assigned opportunity can keep its existing references after handover.
+      const unchanged = companyId === prev?.companyId && (!contactId || contactId === prev.pointOfContactId);
+      await lockCompany(db, schema, sess, companyId, { existingLink: unchanged });
+    }
+    const values = [name, stage, amount, closeDate, start, end, benefits, companyId, contactId, sess.fullName, sess.memberId || null];
+    let opportunity;
+    if (prev) {
+      if ((body.teamId !== undefined && optionalId(body.teamId, 'teamId') !== prev.teamId) ||
+          (body.ownerId !== undefined && optionalId(body.ownerId, 'ownerId') !== prev.ownerId)) {
+        fail(403, 'Hãy dùng chức năng phân công để thay đổi người phụ trách hoặc đội tuyển.');
+      }
+      const upd = await db.query(
+        `UPDATE "${schema}".opportunity SET name = $1, stage = $2, "amountAmountMicros" = $3,
+           "amountCurrencyCode" = 'USD', "closeDate" = $4, "contractStartDate" = $5,
+           "contractEndDate" = $6, "committedBenefits" = $7, "companyId" = $8, "pointOfContactId" = $9,
            "updatedAt" = now(), "updatedByName" = $10, "updatedByWorkspaceMemberId" = $11
-       WHERE id = $12 AND "deletedAt" IS NULL
-       RETURNING id, stage, "contractDuration"`,
-      [
-        name, stage, Math.round(amountUsd * 1000000), closeDate,
-        contractStartDate, contractEndDate, committedBenefits || null,
-        companyId, pointOfContactId, sess.fullName, sess.memberId || null, params.id,
-      ]
-    );
-    await pool.query(
-      `UPDATE public.portal_opportunity_reviews
-       SET evaluation_status = 'PENDING_REVIEW', updated_at = now()
-       WHERE opportunity_id = $1 AND evaluation_status <> 'PENDING_REVIEW'`,
-      [params.id]
-    );
-    await logAudit({ actorEmail: sess.email, actorRole: sess.roleLabel, action: 'UPDATE_OPPORTUNITY', targetType: 'OPPORTUNITY', targetId: params.id, details: { name, stage, amountUsd } });
-    return sendJson(res, 200, { opportunity: upd.rows[0], message: `Đã cập nhật cơ hội "${name}".` });
-  } catch (err) {
-    return sendJson(res, 400, { error: `Ràng buộc dữ liệu: ${err.message}` });
-  }
+         WHERE id = $12 RETURNING id, stage, "contractDuration"`,
+        [...values, params.id]
+      );
+      opportunity = upd.rows[0];
+      await setReviewPending(db, opportunity.id, prev.teamId);
+    } else {
+      const teamId = optionalId(body.teamId, 'teamId');
+      await checkTeam(db, schema, sess, teamId);
+      const ownerId = sess.roleLabel === ROLES.PARTNERSHIP_STAFF ? sess.memberId : optionalId(body.ownerId, 'ownerId');
+      if (sess.roleLabel === ROLES.ADMIN) await checkOwner(db, ws, ownerId);
+      const ins = await db.query(
+        `INSERT INTO "${schema}".opportunity (
+           name, stage, "amountAmountMicros", "amountCurrencyCode", "closeDate",
+           "contractStartDate", "contractEndDate", "committedBenefits", "companyId", "pointOfContactId",
+           "createdBySource", "createdByName", "createdByWorkspaceMemberId",
+           "updatedBySource", "updatedByName", "updatedByWorkspaceMemberId", "ownerId"
+         ) VALUES ($1, $2, $3, 'USD', $4, $5, $6, $7, $8, $9, 'MANUAL', $10, $11, 'MANUAL', $10, $11, $12)
+         RETURNING id, name, stage, "contractDuration"`,
+        [...values, ownerId]
+      );
+      opportunity = ins.rows[0];
+      if (teamId) await setReviewPending(db, opportunity.id, teamId);
+    }
+    return {
+      status: prev ? 200 : 201,
+      payload: { opportunity, message: `Đã ${prev ? 'cập nhật' : 'tạo'} cơ hội "${name}".` },
+      audit: {
+        action: prev ? 'UPDATE_OPPORTUNITY' : 'CREATE_OPPORTUNITY', targetType: 'OPPORTUNITY',
+        targetId: opportunity.id, details: { name, stage, amountUsd: Number(body.amountUsd || 0) },
+      },
+    };
+  });
+}
+
+function handleCreateOpportunity(req, res) {
+  return saveOpportunity(req, res, null);
+}
+
+function handleUpdateOpportunity(req, res, params) {
+  return saveOpportunity(req, res, params);
 }
 
 async function handleDeleteOpportunity(req, res, params) {
   const sess = await requireAuth(req, res, [ROLES.ADMIN, ROLES.PARTNERSHIP_STAFF]);
   if (!sess) return;
   if (!isUuid(params.id)) return sendJson(res, 400, { error: 'ID cơ hội không hợp lệ.' });
-
-  const ws = await getWorkspaceMeta();
-  const schema = ws.databaseSchema;
-  const cur = await pool.query(
-    `SELECT id, name, "ownerId", "createdByWorkspaceMemberId" FROM "${schema}".opportunity WHERE id = $1 AND "deletedAt" IS NULL`,
-    [params.id]
-  );
-  if (cur.rows.length === 0) return sendJson(res, 404, { error: 'Không tìm thấy cơ hội.' });
-
-  const row = cur.rows[0];
-  const isOwner = sess.memberId && (
-    row.ownerId ? row.ownerId === sess.memberId : (!row.createdByWorkspaceMemberId || row.createdByWorkspaceMemberId === sess.memberId)
-  );
-  if (sess.roleLabel === ROLES.PARTNERSHIP_STAFF && !isOwner) {
-    return sendJson(res, 403, { error: 'Không có quyền xóa cơ hội thuộc nhân viên khác.' });
-  }
-
-  await pool.query(`UPDATE "${schema}".opportunity SET "deletedAt" = now(), "updatedAt" = now() WHERE id = $1`, [params.id]);
-  await pool.query(`DELETE FROM public.portal_opportunity_reviews WHERE opportunity_id = $1`, [params.id]);
-  await logAudit({ actorEmail: sess.email, actorRole: sess.roleLabel, action: 'DELETE_OPPORTUNITY', targetType: 'OPPORTUNITY', targetId: params.id, details: { name: row.name } });
-  return sendJson(res, 200, { message: `Đã xóa cơ hội "${row.name}".` });
+  return writePartnership(res, sess, async (db, ws) => {
+    const row = await lockOpportunity(db, ws.databaseSchema, sess, params.id);
+    await db.query(`UPDATE "${ws.databaseSchema}".opportunity SET "deletedAt" = now(), "updatedAt" = now() WHERE id = $1`, [params.id]);
+    await db.query('DELETE FROM public.portal_opportunity_reviews WHERE opportunity_id = $1', [params.id]);
+    return {
+      payload: { message: `Đã xóa cơ hội "${row.name}".` },
+      audit: { action: 'DELETE_OPPORTUNITY', targetType: 'OPPORTUNITY', targetId: params.id, details: { name: row.name } },
+    };
+  });
 }
 
 async function handleAssignOpportunity(req, res, params) {
   const sess = await requireAuth(req, res, [ROLES.ADMIN, ROLES.PARTNERSHIP_MANAGER]);
   if (!sess) return;
   if (!isUuid(params.id)) return sendJson(res, 400, { error: 'ID cơ hội không hợp lệ.' });
-
   const body = await readJsonBody(req);
-  const ownerId = body.ownerId ? String(body.ownerId).trim() : null;
-  const teamId = body.teamId ? String(body.teamId).trim() : null;
-  if (ownerId && !isUuid(ownerId)) return sendJson(res, 400, { error: 'ownerId không hợp lệ.' });
-  if (teamId && (!isUuid(teamId) || !(await isTeamAllowed(sess, teamId)))) {
-    return sendJson(res, 403, { error: 'Chỉ được gắn đội tuyển nằm trong phạm vi phụ trách.' });
-  }
-
-  const ws = await getWorkspaceMeta();
-  const schema = ws.databaseSchema;
-  if (ownerId) {
-    const chk = await pool.query(
-      `SELECT wm.id FROM "${schema}"."workspaceMember" wm
-       JOIN core."userWorkspace" uw ON uw."userId" = wm."userId"
-       JOIN core."roleTarget" rt ON rt."userWorkspaceId" = uw.id
-       JOIN core.role r ON r.id = rt."roleId"
-       WHERE wm.id = $1 AND wm."deletedAt" IS NULL AND uw."deletedAt" IS NULL
-         AND r.label IN ('Partnership Staff', 'Partnership Manager', 'Admin')
-       LIMIT 1`,
-      [ownerId]
-    );
-    if (chk.rows.length === 0) {
-      return sendJson(res, 400, { error: 'Nhân viên phụ trách phải thuộc bộ phận Partnership hoặc Admin.' });
+  return writePartnership(res, sess, async (db, ws) => {
+    const row = await lockOpportunity(db, ws.databaseSchema, sess, params.id);
+    const ownerId = body.ownerId === undefined ? row.ownerId : optionalId(body.ownerId, 'ownerId');
+    const teamId = body.teamId === undefined ? row.teamId : optionalId(body.teamId, 'teamId');
+    if (teamId !== row.teamId) await checkTeam(db, ws.databaseSchema, sess, teamId);
+    if (ownerId !== row.ownerId) {
+      await checkOwner(db, ws, ownerId);
+      await db.query(
+        `UPDATE "${ws.databaseSchema}".opportunity SET "ownerId" = $1, "updatedAt" = now() WHERE id = $2`,
+        [ownerId, params.id]
+      );
     }
-  }
-  if (teamId) {
-    const tChk = await pool.query(`SELECT id FROM "${schema}"._team WHERE id = $1 AND "deletedAt" IS NULL`, [teamId]);
-    if (tChk.rows.length === 0) return sendJson(res, 404, { error: 'Không tìm thấy đội tuyển.' });
-  }
-
-  const revChk = await pool.query(`SELECT team_id FROM public.portal_opportunity_reviews WHERE opportunity_id = $1`, [params.id]);
-  if (revChk.rows[0]?.team_id && !(await isTeamAllowed(sess, revChk.rows[0].team_id))) {
-    return sendJson(res, 403, { error: 'Cơ hội này gắn với đội tuyển ngoài phạm vi phụ trách của bạn.' });
-  }
-
-  const upd = await pool.query(
-    `UPDATE "${schema}".opportunity SET "ownerId" = $1, "updatedAt" = now() WHERE id = $2 AND "deletedAt" IS NULL RETURNING id, name`,
-    [ownerId, params.id]
-  );
-  if (upd.rows.length === 0) return sendJson(res, 404, { error: 'Không tìm thấy cơ hội.' });
-
-  if (body.teamId !== undefined) {
-    await pool.query(
-      `INSERT INTO public.portal_opportunity_reviews (opportunity_id, team_id) VALUES ($1, $2)
-       ON CONFLICT (opportunity_id) DO UPDATE SET team_id = EXCLUDED.team_id, updated_at = now()`,
-      [params.id, teamId]
-    );
-  }
-
-  await logAudit({ actorEmail: sess.email, actorRole: sess.roleLabel, action: 'ASSIGN_OPPORTUNITY_OWNER', targetType: 'OPPORTUNITY', targetId: params.id, details: { ownerId, teamId } });
-  return sendJson(res, 200, { message: `Đã phân công phụ trách cho "${upd.rows[0].name}".` });
+    if (teamId !== row.teamId || ownerId !== row.ownerId) await setReviewPending(db, params.id, teamId);
+    return {
+      payload: { message: `Đã phân công phụ trách cho "${row.name}".` },
+      audit: { action: 'ASSIGN_OPPORTUNITY_OWNER', targetType: 'OPPORTUNITY', targetId: params.id, details: { ownerId, teamId } },
+    };
+  });
 }
 
 async function handleEvaluateOpportunity(req, res, params) {
   const sess = await requireAuth(req, res, [ROLES.ADMIN, ROLES.PARTNERSHIP_MANAGER]);
   if (!sess) return;
   if (!isUuid(params.id)) return sendJson(res, 400, { error: 'ID cơ hội không hợp lệ.' });
-
-  const ws = await getWorkspaceMeta();
-  const oppChk = await pool.query(
-    `SELECT o.id, rev.team_id
-     FROM "${ws.databaseSchema}".opportunity o
-     LEFT JOIN public.portal_opportunity_reviews rev ON rev.opportunity_id = o.id
-     WHERE o.id = $1 AND o."deletedAt" IS NULL`,
-    [params.id]
-  );
-  if (oppChk.rows.length === 0) return sendJson(res, 404, { error: 'Không tìm thấy cơ hội hợp tác.' });
-  if (oppChk.rows[0].team_id && !(await isTeamAllowed(sess, oppChk.rows[0].team_id))) {
-    return sendJson(res, 403, { error: 'Cơ hội này gắn với đội tuyển ngoài phạm vi phụ trách của bạn.' });
-  }
-
   const body = await readJsonBody(req);
   const evaluationStatus = String(body.evaluationStatus || '').trim();
-  const evaluationScore = body.evaluationScore === '' || body.evaluationScore == null ? null : Number(body.evaluationScore);
-  const evaluationNote = String(body.evaluationNote || '').trim().slice(0, 500);
-
   if (!VALID_EVAL_STATUS.has(evaluationStatus)) return sendJson(res, 400, { error: 'Trạng thái đánh giá không hợp lệ.' });
-  if (evaluationScore !== null && (Number.isNaN(evaluationScore) || evaluationScore < 1 || evaluationScore > 5)) {
-    return sendJson(res, 400, { error: 'Điểm đánh giá phải từ 1 đến 5.' });
+  const pending = evaluationStatus === 'PENDING_REVIEW';
+  const score = body.evaluationScore;
+  const missingScore = score == null || score === '';
+  if (missingScore ? !pending : !['number', 'string'].includes(typeof score) || !/^[1-5]$/.test(String(score))) {
+    return sendJson(res, 400, { error: 'Điểm đánh giá phải là số nguyên từ 1 đến 5.' });
   }
-
-  await pool.query(
-    `INSERT INTO public.portal_opportunity_reviews (opportunity_id, evaluation_status, evaluation_score, evaluation_note, evaluated_by, evaluated_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, now(), now())
-     ON CONFLICT (opportunity_id) DO UPDATE SET
-       evaluation_status = EXCLUDED.evaluation_status,
-       evaluation_score = EXCLUDED.evaluation_score,
-       evaluation_note = EXCLUDED.evaluation_note,
-       evaluated_by = EXCLUDED.evaluated_by,
-       evaluated_at = now(),
-       updated_at = now()`,
-    [params.id, evaluationStatus, evaluationScore, evaluationNote, sess.email]
-  );
-
-  await logAudit({
-    actorEmail: sess.email,
-    actorRole: sess.roleLabel,
-    action: 'EVALUATE_OPPORTUNITY',
-    targetType: 'OPPORTUNITY',
-    targetId: params.id,
-    details: { evaluationStatus, evaluationScore },
+  const evaluationScore = pending ? null : Number(score);
+  const evaluationNote = String(body.evaluationNote || '').trim().slice(0, 500);
+  return writePartnership(res, sess, async (db, ws) => {
+    const row = await lockOpportunity(db, ws.databaseSchema, sess, params.id);
+    if (pending) {
+      await setReviewPending(db, params.id, row.teamId);
+    } else {
+      await db.query(
+        `INSERT INTO public.portal_opportunity_reviews (opportunity_id, evaluation_status, evaluation_score,
+           evaluation_note, evaluated_by, evaluated_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, now(), now())
+         ON CONFLICT (opportunity_id) DO UPDATE SET
+           evaluation_status = EXCLUDED.evaluation_status, evaluation_score = EXCLUDED.evaluation_score,
+           evaluation_note = EXCLUDED.evaluation_note, evaluated_by = EXCLUDED.evaluated_by,
+           evaluated_at = now(), updated_at = now()`,
+        [params.id, evaluationStatus, evaluationScore, evaluationNote, sess.email]
+      );
+    }
+    return {
+      payload: { message: 'Đã lưu đánh giá kết quả cơ hội hợp tác.' },
+      audit: { action: 'EVALUATE_OPPORTUNITY', targetType: 'OPPORTUNITY', targetId: params.id, details: { evaluationStatus, evaluationScore } },
+    };
   });
-
-  return sendJson(res, 200, { message: 'Đã lưu đánh giá kết quả cơ hội hợp tác!' });
 }
 
 module.exports = {

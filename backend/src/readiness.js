@@ -17,6 +17,11 @@ async function checkDependencies() {
                AND to_regclass('public.portal_player_accounts') IS NOT NULL
                AND to_regclass('public.portal_role_requests') IS NOT NULL
                AND to_regclass('public.portal_team_applications') IS NOT NULL
+               AND to_regclass('public.portal_player_history') IS NOT NULL
+               AND to_regclass('public.uq_portal_pending_application') IS NOT NULL
+               AND to_regclass('public.uq_portal_player_account') IS NOT NULL
+               AND EXISTS (SELECT FROM pg_attribute WHERE attrelid = to_regclass('public.portal_team_applications')
+                           AND attname = 'rejection_reason' AND NOT attisdropped)
                AND to_regclass('public.portal_user_status') IS NOT NULL
                AND to_regclass('public.portal_opportunity_reviews') IS NOT NULL
                AND to_regclass('public.portal_audit_logs') IS NOT NULL

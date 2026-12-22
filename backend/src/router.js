@@ -4,13 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { FRONTEND_DIR, ROLES } = require('./config/env');
 const { MIME_TYPES, setSecurityHeaders, sendJson, checkFetchMetadata } = require('./utils/http');
-const { getSession, SessionUnavailable } = require('./modules/auth/sessionStore');
+const { SessionUnavailable } = require('./modules/auth/sessionStore');
+const { getActiveSession } = require('./utils/scope');
 const { handleWhoAmI, handleMe, handleLogin, handleRegister, handleLogout, handleChangePassword } = require('./modules/auth/authController');
 const { handleRoleAlerts } = require('./modules/common/alertsController');
+const { handleReports } = require('./modules/common/reportsController');
 const { handlePlayerDashboard, handlePlayerProfileUpdate, handlePlayerApplyTeam, handleWithdrawApplication } = require('./modules/player/playerController');
 const { handleTeamOpsData, handleTeamOpsDecide } = require('./modules/teamops/teamopsController');
 const { handleListTeams, handleCreateTeam, handleUpdateTeam, handleDeleteTeam } = require('./modules/teamops/teamsController');
-const { handleListPlayers, handleCreatePlayer, handleUpdatePlayer, handleDeletePlayer } = require('./modules/teamops/playersController');
+const { handleListPlayers, handleCreatePlayer, handleUpdatePlayer, handleDeletePlayer, handlePlayerHistory } = require('./modules/teamops/playersController');
 const { handleListCompaniesAndPeople, handleCreateCompany, handleUpdateCompany, handleDeleteCompany, handleAssignCompanyOwner, handleCreatePerson, handleUpdatePerson, handleDeletePerson } = require('./modules/partnership/companiesController');
 const { handleListOpportunities, handleCreateOpportunity, handleUpdateOpportunity, handleDeleteOpportunity, handleAssignOpportunity, handleEvaluateOpportunity } = require('./modules/partnership/opportunitiesController');
 const { handleAdminData, handleAdminDecide, handleAdminUpdateUserStatus, handleAdminUpdateUserScopes, handleAdminUpdatePlayerAccountStatus } = require('./modules/admin/adminController');
@@ -27,6 +29,7 @@ const ROUTES = [
   ['POST', '/portal-api/auth/logout', handleLogout],
   ['POST', '/portal-api/auth/change-password', handleChangePassword],
   ['GET', '/portal-api/alerts', handleRoleAlerts],
+  ['GET', '/portal-api/reports', handleReports],
 
   ['GET', '/portal-api/player/dashboard', handlePlayerDashboard],
   ['POST', '/portal-api/player/profile', handlePlayerProfileUpdate],
@@ -39,6 +42,7 @@ const ROUTES = [
   ['DELETE', '/portal-api/teams/:id', handleDeleteTeam],
 
   ['GET', '/portal-api/players', handleListPlayers],
+  ['GET', '/portal-api/players/:id/history', handlePlayerHistory],
   ['POST', '/portal-api/players', handleCreatePlayer],
   ['PATCH', '/portal-api/players/:id', handleUpdatePlayer],
   ['DELETE', '/portal-api/players/:id', handleDeletePlayer],
@@ -139,7 +143,7 @@ async function routeRequest(req, res) {
     // Twenty CRM UI & GraphQL/Metadata/REST endpoints are strictly reserved for Admin only.
     const isPublicStatic = pathname.startsWith('/assets/') || pathname.startsWith('/images/') || pathname === '/favicon.ico' || pathname === '/manifest.json';
     if (!isPublicStatic) {
-      const sess = await getSession(req);
+      const sess = await getActiveSession(req);
       if (!sess || sess.roleLabel !== ROLES.ADMIN) {
         const isApiCall = pathname.startsWith('/graphql') || pathname.startsWith('/metadata') || pathname.startsWith('/rest/') || pathname.startsWith('/files/') || req.method !== 'GET';
         if (isApiCall) {
