@@ -15,7 +15,8 @@ flowchart LR
     Portal -->|"Admin Session Only"| Twenty["Twenty CRM Server (:3000 internal)"]
     AuthScope -->|"pg Pool (max 2)"| Supabase[("Supabase PostgreSQL :5432")]
     Twenty -->|"TypeORM Pool (max 4)"| Supabase
-    Twenty --> Redis[("Redis 7 Cache/Queue")]
+    Twenty --> Redis[("Redis 7 Cache/Queue + Sessions")]
+    Portal --> Redis
     Worker["Twenty Worker"] --> Supabase
     Worker --> Redis
 ```
@@ -28,7 +29,7 @@ flowchart LR
 | **Portal Frontend** | Vanilla ES Modules + CSS3 (Twenty Light Minimalist) | Giao diện Workspace theo vai trò, native `<dialog>` modals, zero `innerHTML` |
 | **Core CRM Engine** | Twenty CRM (`twentycrm/twenty:latest`, NestJS + React) | Dashboard tổng hợp, Kanban Pipeline, Custom Object Metadata (dành riêng cho Root Admin) |
 | **Database** | Supabase PostgreSQL (Session Pooler `:5432`) | Lưu trữ schema workspace Twenty (`workspace_*`), bảng nghiệp vụ `public.portal_*`, Triggers & Partial Unique Indexes |
-| **Cache & Queue** | Redis 7 Alpine (`noeviction`) | Cache và hàng đợi của Twenty. Phiên Portal hiện lưu trong RAM của tiến trình Node.js |
+| **Cache, Queue & Session** | Redis 7 Alpine (`noeviction`) | Cache và hàng đợi của Twenty. Phiên Portal lưu trong Redis, có thể cấu hình Redis riêng qua `PORTAL_REDIS_URL`. [Thực hành với hai Portal](docker/portal-sessions.md) |
 | **Container Runtime** | Docker Compose v2 | Điều phối 4 service: `portal`, `server`, `worker`, `redis` |
 
 ---

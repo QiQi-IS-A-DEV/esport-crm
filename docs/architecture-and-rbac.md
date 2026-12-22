@@ -85,7 +85,7 @@ sequenceDiagram
 
 ## 5. Lược đồ Cơ sở dữ liệu Mở rộng (`public.portal_*`)
 
-Khởi tạo tự động bởi [backend/src/db/schema.js](../backend/src/db/schema.js) khi Gateway khởi động, liên kết qua UUID với schema workspace Twenty (`workspace_*`):
+Các bảng do [schema.js](../backend/src/db/schema.js) khởi tạo khi Gateway chạy ở [chế độ bootstrap hoặc migrate](../database/README.md), liên kết qua UUID với schema workspace Twenty (`workspace_*`):
 
 | Bảng | Khóa & Cột chính | Mục đích |
 | :--- | :--- | :--- |
@@ -105,4 +105,5 @@ Khởi tạo tự động bởi [backend/src/db/schema.js](../backend/src/db/sch
 - **Session & Password:** Mật khẩu Tuyển thủ băm bằng `crypto.scryptSync` với 16-byte random salt và so sánh qua `crypto.timingSafeEqual` ([crypto.js](../backend/src/utils/crypto.js)). Cookie `esports_portal_session` có `HttpOnly; SameSite=Lax; Max-Age=14400` được ký `HMAC-SHA256` bằng `ENCRYPTION_KEY`.
 - **CSRF / Fetch Metadata:** Mọi request ghi (`POST`, `PATCH`, `PUT`, `DELETE`) tới `/portal-api/*` đều kiểm tra header `Sec-Fetch-Site` (`same-origin`, `same-site`, `none`) qua `checkFetchMetadata` ([http.js](../backend/src/utils/http.js)).
 - **CSP & XSS Prevention:** Áp dụng `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; frame-ancestors 'none'`. Toàn bộ Frontend render DOM bằng `createElement` + `textContent` (tuyệt đối không dùng `innerHTML`).
-- **Logout triệt để:** `POST /portal-api/auth/logout` xóa phiên server-side, xóa cookie (`esports_portal_session`, `twenty-session`, `tokenPair`) và trả header `Clear-Site-Data: "cookies", "storage"`.
+- **Phiên dùng chung:** Các Portal cần cùng Redis, `PORTAL_SESSION_PREFIX` và `ENCRYPTION_KEY`. Dữ liệu phiên được mã hóa AES-256-GCM, hết hạn sau 4 giờ. Khi khóa tài khoản hoặc gán vai trò, Portal xóa mã thế hệ trong Redis để vô hiệu hóa các phiên cũ của email đó. Các yêu cầu cần truy xuất phiên trả 503 khi Redis không khả dụng.
+- **Đăng xuất:** `POST /portal-api/auth/logout` xóa phiên hiện tại trong Redis, xóa cookie (`esports_portal_session`, `twenty-session`, `tokenPair`) và trả header `Clear-Site-Data: "cookies", "storage"`.

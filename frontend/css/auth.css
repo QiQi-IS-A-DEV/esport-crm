@@ -1,123 +1,79 @@
 .auth-shell {
+  display: grid;
+  grid-template-columns: minmax(460px, 47%) minmax(0, 1fr);
+  background: #fff;
   min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: var(--surface);
+  min-height: 100svh;
 }
-
-.auth-card {
-  width: 100%;
-  max-width: 440px;
-  background: #ffffff;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  overflow: hidden;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+.auth-column { display: flex; flex-direction: column; min-width: 0; padding: clamp(28px, 4vw, 72px); }
+.auth-column .brand { font-size: 23px; }
+.auth-card { width: min(100%, 404px); margin: auto; padding: clamp(42px, 7vh, 92px) 0; }
+.arena-art {
+  position: sticky;
+  top: 18px;
+  height: calc(100vh - 36px);
+  height: calc(100svh - 36px);
+  border-radius: 22px;
+  margin: 18px 18px 18px 0;
+  background: #17357c url("../kda-valorant.jpg") center / cover no-repeat;
 }
-
-.brand-head {
-  padding: 22px 20px 14px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
+@media (min-width: 821px) and (max-aspect-ratio: 3/2), (max-width: 480px) {
+  .arena-art { background-image: url("../kda-valorant-portrait.jpg"); }
 }
-
-.brand-title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.brand-subtitle {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--text-muted);
-}
-
-.tablist {
-  display: flex;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.tab-btn {
-  flex: 1;
-  position: relative;
-  font: inherit;
-  font-weight: 500;
-  font-size: 13px;
-  color: var(--text-muted);
-  background: transparent;
-  border: 0;
-  padding: 10px 12px;
-  cursor: pointer;
-}
-
-.tab-btn[aria-selected="true"] {
-  color: var(--text);
-  font-weight: 600;
-  background: #ffffff;
-}
-
-.tab-btn[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  border-bottom: 2px solid var(--accent);
-}
-
-.tab-panel { padding: 18px 20px 20px; }
-
+.auth-card h1 { font-size: clamp(28px, 2.65vw, 40px); font-weight: 750; letter-spacing: -.04em; }
+.auth-copy { color: var(--muted); margin: 10px 0 32px; font-size: 15px; }
+.auth-card .status-banner { margin: 0 0 20px; }
+.auth-card .field { gap: 8px; margin-bottom: 21px; }
+.auth-card label:not(.role-option), .auth-card legend { font-size: 14px; color: var(--ink); }
+.auth-card label span[aria-hidden] { color: var(--accent); }
+#panel-login label span[aria-hidden] { display: none; }
+.auth-card input:not([type=radio]) { min-height: 48px; padding: 11px 14px; font-size: 15px; border-radius: 10px; }
+.auth-card .pw-wrap { position: relative; }
+.auth-card .pw-wrap input { padding-right: 48px; }
 .toggle-pw-btn {
-  font: inherit;
-  font-size: 12px;
-  color: var(--accent);
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 46px;
+  padding: 0;
+  color: var(--muted);
   background: transparent;
   border: 0;
-  padding: 2px 4px;
-  cursor: pointer;
+  border-radius: 9px;
 }
-
-.role-fieldset {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px 12px;
-  margin: 0 0 14px;
-  background: var(--surface);
-}
-
-.role-options {
-  display: grid;
-  gap: 6px;
-  margin-top: 6px;
-}
-
+.toggle-pw-btn:hover { color: var(--accent); }
+.auth-card .primary-btn { min-height: 48px; font-size: 15px; border-radius: 10px; margin-top: 5px; gap: 10px; }
+.auth-switch { margin-top: 26px; text-align: center; color: var(--muted); }
+.auth-switch button { color: var(--accent); border: 0; padding: 4px; font-weight: 650; background: transparent; }
+.auth-switch button:hover { text-decoration: underline; }
+.role-fieldset { min-width: 0; padding: 0; border: none; margin: 0 0 18px; }
+.role-options { display: grid; gap: 6px; margin-top: 9px; }
 .role-option {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  font-size: 13px;
   font-weight: 400;
-  font-size: 12.5px;
-  color: var(--text);
-  padding: 6px 8px;
-  border-radius: 5px;
-  border: 1px solid transparent;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
   cursor: pointer;
 }
-
-.role-option:has(input:checked) {
-  background: #ffffff;
-  border-color: #bfd4fe;
+.role-option:has(input:checked) { color: var(--accent-hover); background: #f3f7ff; border-color: #b0c7ff; }
+.role-option input { width: 16px; height: 16px; margin: 0; flex: none; }
+.auth-card:has(#panel-register:not([hidden])) { padding: 36px 0 0; }
+#panel-register .field { margin-bottom: 14px; }
+#panel-register .auth-copy { margin-bottom: 22px; }
+@media (max-width: 820px) {
+  .auth-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .arena-art { grid-row: 1; position: static; height: clamp(138px, 25svh, 260px); background-position: center 37%; margin: 12px; border-radius: 14px; }
+  .auth-column { padding: 18px 26px 28px; }
+  .auth-card, .auth-card:has(#panel-register:not([hidden])) { padding: 28px 0 4px; }
+  .auth-card input:not([type=radio]) { font-size: 16px; }
+  .auth-column .brand { font-size: 21px; width: min(100%, 404px); margin: 0 auto; }
+  .auth-column .brand img { width: 30px; height: 30px; }
+  .auth-copy { margin: 7px 0 22px; font-size: 14px; }
+  .auth-card .field { margin-bottom: 16px; }
+  .auth-switch { margin-top: 18px; }
+  .auth-shell:has(#panel-register:not([hidden])) .arena-art { display: none; }
 }
-
-.role-option input {
-  accent-color: var(--accent);
-  width: 15px;
-  height: 15px;
-  margin: 0;
-}
+@media (max-height: 650px) and (max-width: 820px) { .arena-art { display: none; } }

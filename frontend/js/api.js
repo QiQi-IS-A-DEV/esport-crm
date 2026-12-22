@@ -1,11 +1,15 @@
 export function setStatus(el, kind, msg) {
   el.hidden = false;
   el.className = `status-banner ${kind}`;
-  el.textContent = msg;
+  el.textContent = msg || (kind === 'error' ? 'Không thể thực hiện thao tác.' : 'Đã cập nhật.');
+  if (el.isConnected && el.id !== 'modal-error') {
+    el.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 export function clearStatus(el) {
   el.hidden = true;
+  el.className = 'status-banner';
   el.textContent = '';
 }
 
@@ -15,9 +19,22 @@ async function requestJson(url, method = 'GET', body = null) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
   }
-  const res = await fetch(url, opts);
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, status: res.status, data };
+  try {
+    const res = await fetch(url, opts);
+    const data = await res.json();
+    if ((res.status === 401 && !url.startsWith('/portal-api/auth/')) ||
+        (res.status === 403 && data.error?.includes('Vui lòng đăng nhập lại'))) {
+      document.dispatchEvent(new Event('portal:session-expired'));
+    }
+    if (res.ok && method !== 'GET' && !url.startsWith('/portal-api/auth/')) {
+      document.dispatchEvent(new Event('portal:changed'));
+    }
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    const error = method === 'GET' ? 'Không tải được dữ liệu. Kiểm tra kết nối rồi thử lại.'
+      : 'Không xác nhận được kết quả. Hãy tải lại trước khi thử lại.';
+    return { ok: false, status: 0, data: { error } };
+  }
 }
 
 export const getJson = (url) => requestJson(url, 'GET');
@@ -37,5 +54,5 @@ export function formatUsd(amount) {
 }
 
 export function formatDate(d) {
-  return d ? String(d).slice(0, 10) : '—';
+  return d ? String(d).slice(0, 10).split('-').reverse().join('/') : '—';
 }

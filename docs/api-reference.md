@@ -13,6 +13,7 @@ Tài liệu đặc tả toàn bộ API được điều phối bởi [backend/sr
 | Method & Path | Auth / Role | Request Body / Params | Response & Hành vi |
 | :--- | :--- | :--- | :--- |
 | `GET /portal-api/healthz` | Public | — | `200` `{"status":"ok"}` |
+| `GET /portal-api/readyz` | Public | — | `200` khi đọc được workspace đang hoạt động, tìm thấy 8 bảng Portal, cột lý do, chỉ mục tài khoản và đơn chờ, bảng đội và tuyển thủ, Redis trả PONG và Twenty trả 2xx. `503` nếu chưa sẵn sàng hoặc quá 2,5 giây. |
 | `GET /portal-api/reports?year=2026` | Admin, Partnership Manager, Partnership Staff | Năm tùy chọn | [Giá trị đã ký, tỷ lệ ký, hiệu suất và hợp đồng sắp hết hạn](reports.md). |
 | `GET /portal-api/whoami` | Public | Header `Bearer` hoặc Cookie | `200` `{ authenticated, email, fullName, roleLabel, memberId, defaultCrmPath }` |
 | `GET /portal-api/auth/me` | Session | Cookie `esports_portal_session` | `200` Trả thêm `assignedTeams`, `crmRedirectUrl` (chỉ Admin), `enumOptions`. Tự hủy phiên nếu `is_active = false`. |

@@ -1,0 +1,215 @@
+.adm-root {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  container-type: inline-size;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.adm-metrics,
+.adm-dashboard {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.adm-dashboard {
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+  gap: 18px;
+}
+
+.adm-root .panel-card { min-width: 0; }
+.adm-root .panel-head { flex-wrap: wrap; }
+.adm-root .panel-head select { max-width: 100%; }
+.adm-root .inline-actions { min-width: 0; }
+.adm-root button:focus-visible,
+.adm-log summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.adm-metric,
+.adm-link,
+.adm-task,
+.adm-switch button {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.adm-metric {
+  gap: 14px;
+  min-height: 108px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 2px 4px #182f5805;
+}
+
+.adm-metric:hover { border-color: #a7bff8; box-shadow: 0 4px 16px #1d50bb0d; }
+.adm-metric-label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.adm-metric-label strong { color: var(--ink); font-size: 28px; letter-spacing: -.035em; line-height: 1.15; }
+
+.adm-icon,
+.adm-avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #ebf2ff;
+  color: var(--accent);
+}
+
+.adm-icon svg { width: 22px; height: 22px; }
+.adm-purple { background: #f1edff; color: #764de5; }
+.adm-teal { background: #e0f7f3; color: #008366; }
+.adm-amber { background: #fff2dc; color: #bc6408; }
+
+.adm-metric > svg,
+.adm-link > svg,
+.adm-task > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.adm-metric > svg { align-self: flex-start; margin-left: auto; color: #94a3ba; }
+.adm-metric:hover > svg,
+.adm-task:hover > svg { color: var(--accent); }
+.adm-link { gap: 6px; color: var(--accent); font-size: 12.5px; font-weight: 600; min-height: 28px; }
+.adm-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.adm-revenue { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.adm-revenue strong { font-size: clamp(26px, 3.3cqi, 38px); letter-spacing: -.04em; line-height: 1.2; overflow-wrap: anywhere; }
+.adm-revenue span { color: var(--muted); font-weight: 600; font-size: 13px; }
+.adm-subtitle { margin: 20px 0 10px; color: var(--muted); font-size: 12.5px; }
+.adm-chart { font-size: 12.5px; }
+.adm-strip { display: block; width: 100%; height: 12px; border-radius: 6px; overflow: hidden; background: #eff3f9; }
+.adm-stage-NEW { --stage: #4486ef; }
+.adm-stage-SCREENING { --stage: #8a6bef; }
+.adm-stage-MEETING { --stage: #f8aa42; }
+.adm-stage-PROPOSAL { --stage: #13b492; }
+.adm-stage-CUSTOMER { --stage: #ef7281; }
+.adm-strip rect { fill: var(--stage, #8b9db5); }
+
+.adm-legend,
+.adm-activity,
+.adm-games {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adm-legend {
+  grid-template-columns: repeat(5, auto);
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.adm-legend li { display: grid; gap: 4px; }
+.adm-legend span { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.adm-legend span::before { content: ''; flex: none; background: var(--stage); width: 8px; height: 8px; border-radius: 50%; }
+.adm-legend strong { font-size: 16px; padding-left: 14px; }
+.adm-queue { display: grid; }
+.adm-task { gap: 12px; width: 100%; padding: 12px 0; font-size: 13px; font-weight: 500; }
+.adm-task:first-child { padding-top: 0; }
+.adm-task:last-child { padding-bottom: 0; }
+.adm-task + .adm-task { border-top: 1px solid var(--line); }
+.adm-task:hover { color: var(--accent); }
+.adm-task .adm-icon { width: 36px; height: 36px; border-radius: 10px; }
+.adm-task .adm-icon svg { width: 18px; height: 18px; }
+.adm-task > svg { color: #98a8bf; }
+.adm-count { margin-left: auto; padding: 2px 8px; border-radius: 6px; background: #e9f1ff; color: var(--accent); }
+.adm-zero { background: #f0f3f8; color: var(--muted); }
+
+.adm-activity { gap: 16px; }
+.adm-activity li { position: relative; display: flex; align-items: baseline; gap: 10px; padding-left: 21px; }
+.adm-activity li::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px #e7eeff;
+}
+
+.adm-activity li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  width: 1px;
+  left: 6.5px;
+  top: 19px;
+  bottom: -16px;
+  background: var(--line);
+}
+
+.adm-activity time { flex: none; margin-left: auto; font-size: 12px; color: var(--muted); }
+.adm-games { gap: 20px; }
+.adm-games li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; font-size: 13px; }
+.adm-games strong { font-weight: 600; }
+.adm-games progress { width: 100%; height: 8px; grid-column: 1 / -1; border: 0; border-radius: 6px; overflow: hidden; appearance: none; background: #eff3f9; }
+.adm-games progress::-webkit-progress-bar { background: #eff3f9; }
+.adm-games progress::-webkit-progress-value { border-radius: 6px; background: var(--accent); }
+.adm-games progress::-moz-progress-bar { border-radius: 6px; background: var(--accent); }
+
+.adm-switch { display: flex; flex-wrap: wrap; gap: 5px; }
+.adm-switch button { gap: 8px; padding: 9px 12px; font-size: 13px; font-weight: 600; color: var(--muted); border-radius: 9px; }
+.adm-switch button:hover { color: var(--ink); background: #eaf0f8; }
+.adm-switch button[aria-pressed="true"] { color: var(--accent); background: #e5edff; }
+.adm-switch span { font-size: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1px 7px; }
+.adm-note,
+.adm-caption { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; margin: 0; }
+.adm-caption { margin-bottom: 14px; }
+
+.adm-identity { display: flex; align-items: center; gap: 10px; min-width: 175px; }
+.adm-avatar { width: 33px; height: 33px; border-radius: 50%; font-size: 11px; font-weight: 700; }
+.adm-avatar::before { content: attr(data-initials); }
+.adm-text { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; white-space: normal; }
+.adm-text strong { font-size: 13px; font-weight: 600; color: var(--ink); }
+.adm-text small { font-size: 12px; color: var(--muted); }
+.adm-scope { display: block; max-width: 260px; white-space: normal; overflow-wrap: anywhere; }
+.adm-log { font-size: 12px; white-space: normal; }
+.adm-log summary { cursor: pointer; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.adm-log dl { width: min(260px, 62vw); margin: 8px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #f7f9fc; }
+.adm-log dt { color: var(--muted); }
+.adm-log dd { margin: 1px 0 8px; overflow-wrap: anywhere; }
+.adm-log dd:last-child { margin: 0; }
+
+@container (max-width: 975px) {
+  .adm-metric { padding: 14px; gap: 10px; min-height: 94px; }
+  .adm-metric > svg { display: none; }
+  .adm-metric .adm-icon { width: 37px; height: 37px; }
+  .adm-legend { grid-template-columns: repeat(3, auto); justify-content: start; gap: 10px 20px; }
+}
+
+@container (max-width: 780px) {
+  .adm-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .adm-dashboard { grid-template-columns: minmax(0, 1fr); }
+  .adm-legend { grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 10px; }
+}
+
+@container (max-width: 510px) {
+  .adm-dashboard { gap: 12px; }
+  .adm-metric { padding: 13px; align-items: start; flex-direction: column; }
+  .adm-metric-label { font-size: 12px; }
+  .adm-metric-label strong { font-size: 23px; }
+  .adm-legend { grid-template-columns: repeat(2, 1fr); }
+  .adm-legend li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .adm-legend strong { padding-left: 0; font-size: 13px; }
+  .adm-task { gap: 8px; }
+  .adm-activity li { flex-wrap: wrap; gap: 2px; }
+  .adm-activity time { width: 100%; }
+  .adm-switch button { font-size: 12px; gap: 5px; padding: 7px; }
+}

@@ -14,7 +14,7 @@
     const bar = document.createElement('div');
     bar.id = 'esports-user-bar';
     bar.setAttribute('role', 'region');
-    bar.setAttribute('aria-label', 'Thông tin tài khoản đang đăng nhập');
+    bar.setAttribute('aria-label', 'Tài khoản đang đăng nhập');
 
     const dot = document.createElement('span');
     dot.className = 'eb-dot';
@@ -30,7 +30,7 @@
     const backLink = document.createElement('a');
     backLink.className = 'eb-link';
     backLink.href = '/portal';
-    backLink.textContent = '← Workspace';
+    backLink.textContent = '← Portal';
 
     const logoutBtn = document.createElement('button');
     logoutBtn.type = 'button';

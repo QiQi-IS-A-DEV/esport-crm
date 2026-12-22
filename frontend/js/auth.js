@@ -1,19 +1,27 @@
 import { postJson, setStatus, clearStatus } from './api.js';
-import { validateBeforeSubmit } from './validation.js';
+import { icon } from './icons.js';
+import { validateBeforeSubmit, showAuthPanel } from './validation.js';
 
-export function bindAuthForms({ authStatus, dashStatus, enterWorkspace, onLoggedOut }) {
+export function bindAuthForms({ authStatus, getDashStatus, enterWorkspace, onLoggedOut }) {
   const loginForm = document.getElementById('login-form');
   const registerForm = document.getElementById('register-form');
   const playerExtraFields = document.getElementById('player-extra-fields');
   const regIgnInput = document.getElementById('reg-ign');
 
-  registerForm.querySelectorAll('input[name="requestedRole"]').forEach((radio) => {
-    radio.addEventListener('change', () => {
-      const isPlayer = radio.value === 'Player';
-      playerExtraFields.hidden = !isPlayer;
-      regIgnInput.required = isPlayer;
-    });
-  });
+  for (const id of ['login', 'register']) {
+    const toggle = document.getElementById('tab-' + id);
+    toggle.addEventListener('click', () => showAuthPanel('panel-' + id));
+    document.getElementById(id === 'login' ? 'login-submit' : 'reg-submit').append(icon('arrow'));
+  }
+
+  function syncRole() {
+    const isPlayer = registerForm.elements.requestedRole.value === 'Player';
+    playerExtraFields.hidden = !isPlayer;
+    regIgnInput.required = isPlayer;
+    playerExtraFields.querySelectorAll('input').forEach(input => { input.disabled = !isPlayer; });
+  }
+  registerForm.addEventListener('change', syncRole);
+  syncRole();
 
   loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -37,9 +45,12 @@ export function bindAuthForms({ authStatus, dashStatus, enterWorkspace, onLogged
         return setStatus(
           authStatus,
           'warning',
-          `Tài khoản đang ở trạng thái Pending Member (chờ Admin duyệt quyền "${data.requestedRole || ''}").`
+          `Quản trị viên đang xét duyệt yêu cầu cấp quyền của bạn.`
         );
       }
+      loginForm.reset();
+      registerForm.reset();
+      syncRole();
       await enterWorkspace(data);
     } catch {
       setStatus(authStatus, 'error', 'Không kết nối được tới máy chủ.');
@@ -71,10 +82,14 @@ export function bindAuthForms({ authStatus, dashStatus, enterWorkspace, onLogged
         return setStatus(authStatus, 'error', data.error || 'Đăng ký thất bại.');
       }
       registerForm.reset();
+      syncRole();
+      loginForm.reset();
       if (data.autoActivated) {
         await enterWorkspace(data);
-        setStatus(dashStatus, 'success', 'Chào mừng! Tài khoản Tuyển thủ đã kích hoạt và đồng bộ sang CRM.');
+        setStatus(getDashStatus(), 'success', 'Chào mừng! Tài khoản Tuyển thủ đã kích hoạt và đồng bộ sang CRM.');
       } else {
+        showAuthPanel('panel-login');
+        loginForm.elements.email.value = payload.email;
         setStatus(authStatus, 'success', data.message);
       }
     } catch {
@@ -84,11 +99,19 @@ export function bindAuthForms({ authStatus, dashStatus, enterWorkspace, onLogged
     }
   });
 
-  document.getElementById('logout-btn').addEventListener('click', async () => {
-    localStorage.clear();
-    sessionStorage.clear();
-    await fetch('/portal-api/auth/logout', { method: 'POST' });
-    loginForm.reset();
-    onLoggedOut();
+  document.getElementById('logout-btn').addEventListener('click', async ({ currentTarget: button }) => {
+    button.disabled = true;
+    try {
+      const { ok, status } = await postJson('/portal-api/auth/logout');
+      if (!ok && status !== 401) throw new Error();
+      loginForm.reset();
+      registerForm.reset();
+      syncRole();
+      onLoggedOut();
+    } catch {
+      setStatus(getDashStatus(), 'error', 'Đăng xuất chưa thành công. Kiểm tra kết nối rồi thử lại.');
+    } finally {
+      button.disabled = false;
+    }
   });
 }

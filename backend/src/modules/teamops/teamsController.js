@@ -146,6 +146,14 @@ async function handleDeleteTeam(req, res, params) {
       throw new RosterError(409, 'Vui lòng chuyển hoặc gỡ tuyển thủ trước khi xóa đội.');
     }
 
+    const deals = await client.query(
+      `SELECT 1 FROM public.portal_opportunity_reviews r
+       JOIN "${schema}".opportunity o ON o.id = r.opportunity_id
+       WHERE r.team_id = $1 AND o."deletedAt" IS NULL LIMIT 1`, [teamId]
+    );
+    if (deals.rows.length) {
+      throw new RosterError(409, 'Hãy chuyển các cơ hội tài trợ sang đội khác hoặc chọn Chung CLB trước khi xóa đội.');
+    }
     await client.query(`UPDATE "${schema}"._team SET "deletedAt" = now(), "updatedAt" = now() WHERE id = $1`, [teamId]);
     await client.query(`DELETE FROM public.portal_user_scopes WHERE team_id = $1`, [teamId]);
     await client.query(

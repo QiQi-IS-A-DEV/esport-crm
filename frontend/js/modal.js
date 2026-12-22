@@ -11,18 +11,26 @@ const submitBtn = document.getElementById('modal-submit-btn');
 
 let activeHandler = null;
 dialog.addEventListener('close', () => {
-  form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
+  if (dialog.open) return;
+  activeHandler = null;
+  fieldsEl.replaceChildren();
+  titleEl.textContent = '';
+  clearStatus(errEl);
 });
 
+dialog.addEventListener('cancel', event => {
+  if (submitBtn.disabled) event.preventDefault();
+});
 closeBtn.addEventListener('click', () => dialog.close());
 cancelBtn.addEventListener('click', () => dialog.close());
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   clearStatus(errEl);
-  if (!activeHandler) return;
+  if (!activeHandler || submitBtn.disabled || !form.reportValidity()) return;
 
-  submitBtn.disabled = true;
+  const handle = activeHandler;
+  submitBtn.disabled = closeBtn.disabled = cancelBtn.disabled = true;
   try {
     const fd = new FormData(form);
     const values = {};
@@ -37,18 +45,25 @@ form.addEventListener('submit', async (e) => {
       const name = cb.name;
       values[name] = Array.from(form.querySelectorAll(`input[name="${name}"]:checked`)).map((x) => x.value);
     });
-    const ok = await activeHandler(values, (msg) => setStatus(errEl, 'error', msg));
-    if (ok !== false) dialog.close();
+    fieldsEl.inert = true;
+    const ok = await handle(values, msg => {
+      if (handle === activeHandler) setStatus(errEl, 'error', msg);
+    });
+    if (ok !== false && handle === activeHandler) dialog.close();
   } catch {
-    setStatus(errEl, 'error', 'Không thể xác nhận kết quả. Hãy tải lại dữ liệu trước khi thử lại.');
+    if (handle === activeHandler) setStatus(errEl, 'error', 'Không thể xác nhận kết quả. Hãy tải lại dữ liệu trước khi thử lại.');
   } finally {
-    submitBtn.disabled = false;
+    if (handle === activeHandler) {
+      fieldsEl.inert = false;
+      submitBtn.disabled = closeBtn.disabled = cancelBtn.disabled = false;
+    }
   }
 });
 
-export function openModal({ title, fields, submitLabel = 'Lưu thay đổi', onSubmit }) {
+export function openModal({ title, fields, submitLabel = 'Lưu thay đổi', onSubmit, danger = false }) {
   titleEl.textContent = title;
   submitBtn.textContent = submitLabel;
+  submitBtn.classList.toggle('danger', danger || /^(?:Xác nhận )?(Xóa|Khóa|Từ chối|Chấm dứt|Rút đơn|Rời đội)/i.test(submitLabel));
   clearStatus(errEl);
   fieldsEl.replaceChildren();
 
@@ -76,6 +91,8 @@ export function openModal({ title, fields, submitLabel = 'Lưu thay đổi', onS
     } else if (f.type === 'checkboxes') {
       const box = document.createElement('div');
       box.className = 'checkbox-list';
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', f.label);
       const selectedSet = new Set((f.value || []).map(String));
       (f.options || []).forEach((opt) => {
         const item = document.createElement('label');
@@ -97,6 +114,8 @@ export function openModal({ title, fields, submitLabel = 'Lưu thay đổi', onS
       ta.id = `mf-${f.name}`;
       ta.name = f.name;
       ta.rows = 3;
+      ta.required = !!f.required;
+      if (f.maxLength) ta.maxLength = f.maxLength;
       ta.value = f.value ?? '';
       if (f.placeholder) ta.placeholder = f.placeholder;
       wrap.appendChild(ta);
@@ -104,6 +123,7 @@ export function openModal({ title, fields, submitLabel = 'Lưu thay đổi', onS
       const inp = document.createElement('input');
       inp.id = `mf-${f.name}`;
       inp.type = f.type || 'text';
+      if (f.maxLength) inp.maxLength = f.maxLength;
       if (f.autocomplete) inp.autocomplete = f.autocomplete;
       inp.name = f.name;
       inp.value = f.value ?? '';
@@ -118,5 +138,8 @@ export function openModal({ title, fields, submitLabel = 'Lưu thay đổi', onS
   });
 
   activeHandler = onSubmit;
+  fieldsEl.inert = false;
+  submitBtn.disabled = closeBtn.disabled = cancelBtn.disabled = false;
+  fieldsEl.scrollTop = 0;
   dialog.showModal();
 }

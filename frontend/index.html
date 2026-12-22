@@ -3,160 +3,172 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EsportsCRM — Workspace</title>
+  <title>EsportsCRM · Quản lý đội tuyển và tài trợ</title>
+  <link rel="icon" type="image/svg+xml" href="/portal-assets/mark.svg">
   <link rel="stylesheet" href="/portal-assets/css/theme.css">
   <link rel="stylesheet" href="/portal-assets/css/auth.css">
   <link rel="stylesheet" href="/portal-assets/css/dashboard.css">
+  <link rel="stylesheet" href="/portal-assets/css/admin.css">
+  <link rel="stylesheet" href="/portal-assets/css/player.css">
+  <link rel="stylesheet" href="/portal-assets/css/teams.css">
+  <link rel="stylesheet" href="/portal-assets/css/partnership.css">
+  <link rel="stylesheet" href="/portal-assets/css/reports.css">
 </head>
 <body>
   <div id="auth-view" class="auth-shell">
-    <div class="auth-card">
-      <div class="brand-head">
-        <div class="logo-mark" aria-hidden="true">eS</div>
-        <h1 class="brand-title">EsportsCRM</h1>
-        <p class="brand-subtitle">Cổng làm việc thống nhất cho Đội tuyển, Đối tác &amp; Tuyển thủ</p>
-      </div>
+    <div class="auth-column">
+      <div class="brand"><img src="/portal-assets/mark.svg" width="36" height="36" alt="">Esports<span>CRM</span></div>
+      <div class="auth-card">
+        <div id="auth-status" class="status-banner" role="status" aria-live="polite" hidden></div>
 
-      <div class="tablist" role="tablist" aria-label="Đăng nhập hoặc Đăng ký">
-        <button type="button" role="tab" id="tab-login" aria-selected="true" class="tab-btn">Đăng nhập</button>
-        <button type="button" role="tab" id="tab-register" aria-selected="false" class="tab-btn">Đăng ký</button>
-      </div>
+        <section id="panel-login" aria-labelledby="login-title" class="tab-panel">
+          <h1 id="login-title" tabindex="-1">Chào mừng trở lại</h1>
+          <p class="auth-copy">Đăng nhập để tiếp tục làm việc với đội của bạn.</p>
+          <form id="login-form" novalidate>
+            <div class="field">
+              <label for="login-email">Email <span aria-hidden="true">*</span></label>
+              <input type="email" id="login-email" placeholder="ban@example.com" name="email" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
+              <div class="error-msg">Vui lòng nhập email hợp lệ.</div>
+            </div>
 
-      <div id="auth-status" class="status-banner" role="status" aria-live="polite" hidden></div>
-
-      <section role="tabpanel" id="panel-login" aria-labelledby="tab-login" class="tab-panel">
-        <form id="login-form" novalidate>
-          <div class="field">
-            <label for="login-email">Email <span aria-hidden="true">*</span></label>
-            <input type="email" id="login-email" name="email" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
-            <div class="error-msg">Vui lòng nhập email hợp lệ.</div>
-          </div>
-
-          <div class="field">
-            <div class="label-row">
+            <div class="field">
               <label for="login-password">Mật khẩu <span aria-hidden="true">*</span></label>
-              <button type="button" class="toggle-pw-btn" data-target="login-password" aria-pressed="false">Hiện</button>
+              <div class="pw-wrap">
+                <input type="password" id="login-password" placeholder="Nhập mật khẩu" name="password" autocomplete="current-password" enterkeyhint="done" required>
+                <button type="button" class="toggle-pw-btn" data-target="login-password" aria-controls="login-password" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button>
+              </div>
+              <div class="error-msg">Vui lòng nhập mật khẩu.</div>
             </div>
-            <input type="password" id="login-password" name="password" autocomplete="current-password" enterkeyhint="done" required>
-            <div class="error-msg">Vui lòng nhập mật khẩu.</div>
-          </div>
 
-          <button type="submit" class="primary-btn" id="login-submit">Đăng nhập</button>
-        </form>
-      </section>
+            <button type="submit" class="primary-btn" id="login-submit">Đăng nhập</button>
+          </form>
+          <p class="auth-switch">Chưa có tài khoản? <button type="button" id="tab-register" aria-controls="panel-register">Đăng ký ngay</button></p>
+        </section>
 
-      <section role="tabpanel" id="panel-register" aria-labelledby="tab-register" class="tab-panel" hidden>
-        <form id="register-form" novalidate>
-          <div class="field">
-            <label for="reg-name">Họ và tên <span aria-hidden="true">*</span></label>
-            <input type="text" id="reg-name" name="fullName" autocomplete="name" minlength="2" enterkeyhint="next" required>
-            <div class="error-msg">Nhập tối thiểu 2 ký tự.</div>
-          </div>
+        <section id="panel-register" aria-labelledby="register-title" class="tab-panel" hidden>
+          <h1 id="register-title" tabindex="-1">Tạo tài khoản</h1>
+          <p class="auth-copy">Chọn vai trò của bạn trong tổ chức.</p>
+          <form id="register-form" novalidate>
+            <div class="field">
+              <label for="reg-name">Họ và tên <span aria-hidden="true">*</span></label>
+              <input type="text" id="reg-name" name="fullName" autocomplete="name" minlength="2" enterkeyhint="next" required>
+              <div class="error-msg">Nhập tối thiểu 2 ký tự.</div>
+            </div>
 
-          <div class="field">
-            <label for="reg-email">Email <span aria-hidden="true">*</span></label>
-            <input type="email" id="reg-email" name="email" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
-            <div class="error-msg">Email không đúng định dạng.</div>
-          </div>
+            <div class="field">
+              <label for="reg-email">Email <span aria-hidden="true">*</span></label>
+              <input type="email" id="reg-email" name="email" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
+              <div class="error-msg">Email không đúng định dạng.</div>
+            </div>
 
-          <div class="field">
-            <div class="label-row">
+            <div class="field">
               <label for="reg-password">Mật khẩu <span aria-hidden="true">*</span></label>
-              <button type="button" class="toggle-pw-btn" data-target="reg-password" aria-pressed="false">Hiện</button>
-            </div>
-            <span id="reg-pw-hint" class="hint">Tối thiểu 8 ký tự.</span>
-            <input type="password" id="reg-password" name="password" autocomplete="new-password" minlength="8" enterkeyhint="next" aria-describedby="reg-pw-hint" required>
-            <div class="error-msg">Mật khẩu tối thiểu 8 ký tự.</div>
-          </div>
-
-          <fieldset class="role-fieldset">
-            <legend>Vai trò của bạn <span aria-hidden="true">*</span></legend>
-            <div class="role-options">
-              <label class="role-option">
-                <input type="radio" name="requestedRole" value="Player" checked>
-                <span><strong>Tuyển thủ eSports (Player)</strong> — Kích hoạt ngay</span>
-              </label>
-              <label class="role-option">
-                <input type="radio" name="requestedRole" value="Team Operations Staff">
-                <span><strong>Team Operations Staff</strong> — Chờ Admin duyệt</span>
-              </label>
-              <label class="role-option">
-                <input type="radio" name="requestedRole" value="Partnership Staff">
-                <span><strong>Partnership Staff</strong> — Chờ Admin duyệt</span>
-              </label>
-              <label class="role-option">
-                <input type="radio" name="requestedRole" value="Partnership Manager">
-                <span><strong>Partnership Manager</strong> — Chờ Admin duyệt</span>
-              </label>
-            </div>
-          </fieldset>
-
-          <div id="player-extra-fields">
-            <div class="two-col">
-              <div class="field">
-                <label for="reg-ign">Nickname (IGN) <span aria-hidden="true">*</span></label>
-                <input type="text" id="reg-ign" name="nickname" enterkeyhint="next" required>
-                <div class="error-msg">Nhập Nickname thi đấu.</div>
+              <span id="reg-pw-hint" class="hint">Tối thiểu 8 ký tự.</span>
+              <div class="pw-wrap">
+                <input type="password" id="reg-password" name="password" autocomplete="new-password" minlength="8" enterkeyhint="next" aria-describedby="reg-pw-hint" required>
+                <button type="button" class="toggle-pw-btn" data-target="reg-password" aria-controls="reg-password" aria-label="Hiện mật khẩu" aria-pressed="false">Hiện</button>
               </div>
-              <div class="field">
-                <label for="reg-pos">Vị trí thi đấu</label>
-                <input type="text" id="reg-pos" name="inGameRole" placeholder="VD: Mid, Duelist..." enterkeyhint="done">
+              <div class="error-msg">Mật khẩu tối thiểu 8 ký tự.</div>
+            </div>
+
+            <fieldset class="role-fieldset">
+              <legend>Vai trò của bạn <span aria-hidden="true">*</span></legend>
+              <div class="role-options">
+                <label class="role-option">
+                  <input type="radio" name="requestedRole" value="Player" checked>
+                  <span><strong>Tuyển thủ</strong> — Kích hoạt ngay</span>
+                </label>
+                <label class="role-option">
+                  <input type="radio" name="requestedRole" value="Team Operations Staff">
+                  <span><strong>Vận hành đội tuyển</strong> — Chờ duyệt</span>
+                </label>
+                <label class="role-option">
+                  <input type="radio" name="requestedRole" value="Partnership Staff">
+                  <span><strong>Nhân viên đối tác</strong> — Chờ duyệt</span>
+                </label>
+                <label class="role-option">
+                  <input type="radio" name="requestedRole" value="Partnership Manager">
+                  <span><strong>Quản lý đối tác</strong> — Chờ duyệt</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <div id="player-extra-fields">
+              <div class="two-col">
+                <div class="field">
+                  <label for="reg-ign">Tên thi đấu <span aria-hidden="true">*</span></label>
+                  <input type="text" id="reg-ign" name="nickname" enterkeyhint="next" required>
+                  <div class="error-msg">Nhập tên thi đấu.</div>
+                </div>
+                <div class="field">
+                  <label for="reg-pos">Vị trí thi đấu</label>
+                  <input type="text" id="reg-pos" name="inGameRole" placeholder="VD: Mid, Duelist..." enterkeyhint="done">
+                </div>
               </div>
             </div>
-          </div>
 
-          <button type="submit" class="primary-btn" id="reg-submit">Đăng ký tài khoản</button>
-        </form>
-      </section>
+            <button type="submit" class="primary-btn" id="reg-submit">Đăng ký tài khoản</button>
+          </form>
+          <p class="auth-switch">Đã có tài khoản? <button type="button" id="tab-login" aria-controls="panel-login">Đăng nhập</button></p>
+        </section>
+      </div>
     </div>
+    <div class="arena-art" aria-hidden="true"></div>
   </div>
 
   <div id="workspace-view" class="app-layout" hidden>
-    <aside class="sidebar" aria-label="Điều hướng Workspace">
+    <aside class="sidebar" id="workspace-nav" aria-label="Điều hướng">
       <div class="sidebar-head">
-        <div class="sidebar-brand">
-          <span class="logo-mark sm" aria-hidden="true">eS</span>
-          <span class="sidebar-title">EsportsCRM</span>
-        </div>
-        <div class="user-card">
-          <div id="side-user-name" class="user-name">—</div>
-          <div id="side-user-email" class="user-email">—</div>
-          <div class="user-badges">
-            <span id="side-user-role" class="tag blue">—</span>
-          </div>
-        </div>
+        <div class="brand"><img src="/portal-assets/mark.svg" width="32" height="32" alt="">Esports<span>CRM</span></div>
+        <button id="close-nav" type="button" class="icon-btn mobile-only" aria-label="Đóng menu"></button>
       </div>
-
       <nav id="sidebar-nav" class="sidebar-nav" aria-label="Chức năng theo vai trò"></nav>
-
       <div class="sidebar-foot">
-        <a id="open-crm-link" class="sidebar-link" href="/" hidden>Mở giao diện Twenty CRM ↗</a>
-        <button type="button" id="logout-btn" class="sidebar-logout">Đăng xuất</button>
+        <a id="open-crm-link" class="sidebar-link" href="/" hidden>Twenty CRM</a>
+        <div class="user-card">
+          <span id="side-avatar" class="avatar" aria-hidden="true"></span>
+          <div class="user-info">
+            <strong id="side-user-name"></strong>
+            <span id="side-user-email"></span>
+          </div>
+          <button type="button" id="logout-btn" class="icon-btn" aria-label="Đăng xuất" title="Đăng xuất"></button>
+        </div>
       </div>
     </aside>
-
+    <div id="nav-shade" hidden></div>
     <div class="workspace-main">
-      <header class="page-header">
-        <div class="page-header-left">
-          <h1 id="page-title" class="page-title">Tổng quan</h1>
-          <span id="scope-pill" class="tag gray" hidden></span>
-        </div>
-        <div id="page-actions" class="page-actions"></div>
+      <header class="topbar">
+        <button type="button" class="icon-btn mobile-only" id="open-nav" aria-expanded="false" aria-controls="workspace-nav" aria-label="Mở menu"></button>
+        <span id="side-user-role"></span>
+        <span id="scope-pill" class="tag gray" hidden></span>
+        <button type="button" id="jump" class="nav-search" aria-label="Tìm chức năng" aria-haspopup="dialog"><span>Tìm chức năng</span><kbd>Ctrl K</kbd></button>
+        <button type="button" id="notifications" class="icon-btn" aria-label="Thông báo"><span id="alert-count" hidden></span></button>
       </header>
-
-      <div id="dash-status" class="status-banner page-banner" role="status" aria-live="polite" hidden></div>
-
-      <main id="workspace-content" class="page-body"></main>
+      <div class="workspace-sheet">
+        <div class="page-header">
+          <h1 id="page-title" class="page-title" tabindex="-1">Tổng quan</h1>
+          <div id="page-actions" class="page-actions"></div>
+        </div>
+        <div id="dash-status" class="status-banner" role="status" aria-live="polite" hidden></div>
+        <main id="workspace-content" class="page-body"></main>
+      </div>
     </div>
+    <dialog id="command-dialog" class="twenty-dialog" aria-label="Tìm chức năng">
+      <div class="command-field">
+        <input type="search" id="command-input" aria-label="Tìm chức năng" placeholder="Tìm chức năng…" autocomplete="off" autofocus>
+        <button type="button" id="command-close" class="icon-btn" aria-label="Đóng"></button>
+      </div>
+      <div id="command-results"></div>
+    </dialog>
   </div>
 
   <dialog id="app-modal" class="twenty-dialog" aria-labelledby="modal-title">
-    <form id="modal-form" method="dialog" novalidate>
+    <form id="modal-form" method="dialog">
       <div class="dialog-head">
         <h2 id="modal-title">Chi tiết</h2>
         <button type="button" id="modal-close-btn" class="icon-btn" aria-label="Đóng">✕</button>
       </div>
-      <div id="modal-error" class="status-banner error" hidden></div>
+      <div id="modal-error" class="status-banner error" role="alert" hidden></div>
       <div id="modal-fields" class="dialog-body"></div>
       <div class="dialog-foot">
         <button type="button" id="modal-cancel-btn" class="btn-secondary">Hủy</button>
