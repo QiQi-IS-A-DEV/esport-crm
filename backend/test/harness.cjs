@@ -58,8 +58,10 @@ async function postgres() {
       '--no-sync', '--no-locale', '--encoding=UTF8']);
     fs.unlinkSync(pwfile);
     await new Promise(resolve => reservation.close(resolve));
+    // PGDG defaults to /var/run/postgresql, which is not writable by the CI user.
+    const socket = process.platform === 'win32' ? '' : " -c unix_socket_directories=''";
     run('pg_ctl', ['-D', data, '-l', path.join(dir, 'server.log'), '-o',
-      `-F -h 127.0.0.1 -p ${port} -c timezone=UTC -c statement_timeout=5000`, '-w', 'start']);
+      `-F -h 127.0.0.1 -p ${port} -c timezone=UTC -c statement_timeout=5000${socket}`, '-w', 'start']);
     process.env.PG_DATABASE_URL = `postgresql://hq_test:${password}@127.0.0.1:${port}/postgres?sslmode=disable`;
     return stop;
   } catch (error) {
