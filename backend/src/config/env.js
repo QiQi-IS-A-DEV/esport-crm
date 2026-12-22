@@ -66,7 +66,7 @@ module.exports = {
     connectionString: process.env.PG_DATABASE_URL,
     ssl: process.env.PG_SSL_ALLOW_SELF_SIGNED === 'false' ? undefined : { rejectUnauthorized: false },
     max: Number(process.env.PG_POOL_MAX_CONNECTIONS_PORTAL || 2),
-    idleTimeoutMillis: Number(process.env.PG_POOL_IDLE_TIMEOUT_MS || 10000),
+    idleTimeoutMillis: Number(process.env.PG_POOL_IDLE_TIMEOUT_MS || 60000),
     allowExitOnIdle: true,
   },
 };

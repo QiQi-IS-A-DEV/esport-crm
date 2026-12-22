@@ -18,7 +18,7 @@ async function handleListOpportunities(req, res) {
   const schema = ws.databaseSchema;
 
   const staff = sess.roleLabel === ROLES.PARTNERSHIP_STAFF;
-  const [oppsRes, staffRes] = await Promise.all([
+  const [oppsRes, staffRes, allowedTeams] = await Promise.all([
     pool.query(`
       SELECT o.id, o.name, o.stage,
              COALESCE(o."amountAmountMicros", 0)::numeric / 1000000 AS amount_usd,
@@ -54,9 +54,8 @@ async function handleListOpportunities(req, res) {
         AND r.label IN ('Partnership Staff', 'Partnership Manager')
       ORDER BY wm."createdAt" ASC
     `, [ws.id]),
+    getAllowedTeamIds(sess),
   ]);
-
-  const allowedTeams = await getAllowedTeamIds(sess);
   const rows = oppsRes.rows.map((o) => ({
     ...o,
     amount_usd: Number(o.amount_usd || 0),

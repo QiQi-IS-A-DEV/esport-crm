@@ -85,6 +85,12 @@ Nếu đã cài đặt, giữ nguyên `.env` và volume. Xác nhận đúng data
 
 ---
 
+### Hiệu năng Portal và Twenty
+
+Portal lưu thông tin workspace trong 60 giây, gộp các truy vấn Admin và đọc phạm vi đội song song với danh sách cơ hội. Portal vẫn xác thực tài khoản và quyền trên từng yêu cầu được bảo vệ. Compose giữ kết nối PostgreSQL nhàn rỗi trong 60 giây cho cả Portal, Twenty Server và Worker.
+
+Xem [cấu hình kết nối và triển khai trên AWS](docs/performance.md) trước khi chạy nhiều máy cùng một Supabase. Bản phát hành Portal không tự thay cấu hình Compose hoặc Parameter Store trên EC2.
+
 ## 5. Tài liệu kỹ thuật liên quan
 
 - [Kiến trúc hệ thống, Bảo mật Gateway & Ma trận RBAC](docs/architecture-and-rbac.md)

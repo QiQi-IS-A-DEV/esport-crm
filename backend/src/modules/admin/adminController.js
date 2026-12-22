@@ -16,7 +16,9 @@ async function handleAdminData(req, res) {
   const ws = await getWorkspaceMeta();
   const schema = ws.databaseSchema;
 
-  const [summaryRes, requests, members, playerAccounts, teams, roles, scopesRes, auditLogs] = await Promise.all([
+  // pg returns one result per statement in simple query mode. Keep
+  // parameterized statements separate; never inline request values.
+  const [batch, members, roles] = await Promise.all([
     pool.query(`
       SELECT
         (SELECT COUNT(*)::int FROM "${schema}"._team WHERE "deletedAt" IS NULL) AS teams,
@@ -25,9 +27,18 @@ async function handleAdminData(req, res) {
         (SELECT COUNT(*)::int FROM "${schema}".opportunity WHERE "deletedAt" IS NULL) AS opportunities,
         (SELECT COALESCE(SUM("amountAmountMicros"), 0)::numeric / 1000000 FROM "${schema}".opportunity WHERE "deletedAt" IS NULL AND stage = 'PROPOSAL' AND "amountCurrencyCode" = 'USD') AS signed_usd,
         (SELECT COUNT(*)::int FROM public.portal_role_requests WHERE status = 'PENDING') AS pending_roles,
-        (SELECT COUNT(*)::int FROM public.portal_team_applications WHERE status = 'PENDING') AS pending_apps
+        (SELECT COUNT(*)::int FROM public.portal_team_applications WHERE status = 'PENDING') AS pending_apps;
+      SELECT * FROM public.portal_role_requests ORDER BY (status = 'PENDING') DESC, created_at DESC LIMIT 50;
+      SELECT pa.id, pa.email, pa.full_name, pa.player_id, (pa.is_active AND p.id IS NOT NULL) AS is_active,
+             p.nickname, t.name AS team_name
+      FROM public.portal_player_accounts pa
+      LEFT JOIN "${schema}"._player p ON p.id = pa.player_id AND p."deletedAt" IS NULL
+      LEFT JOIN "${schema}"._team t ON t.id = p."teamId" AND t."deletedAt" IS NULL
+      ORDER BY pa.created_at DESC;
+      SELECT id, name, "gameTitle", "teamStatus" FROM "${schema}"._team WHERE "deletedAt" IS NULL ORDER BY name ASC;
+      SELECT workspace_member_id, team_id FROM public.portal_user_scopes;
+      SELECT id, actor_email, actor_role, action, target_type, target_id, details, created_at FROM public.portal_audit_logs ORDER BY created_at DESC LIMIT 40
     `),
-    pool.query(`SELECT * FROM public.portal_role_requests ORDER BY (status = 'PENDING') DESC, created_at DESC LIMIT 50`),
     pool.query(`
       SELECT wm.id AS member_id, wm."nameFirstName" AS first_name, wm."nameLastName" AS last_name, wm."userEmail" AS email,
              COALESCE(st.is_active, true) AS is_active,
@@ -49,22 +60,12 @@ async function handleAdminData(req, res) {
       ORDER BY wm."createdAt" ASC
     `, [ws.id]),
     pool.query(`
-      SELECT pa.id, pa.email, pa.full_name, pa.player_id, (pa.is_active AND p.id IS NOT NULL) AS is_active,
-             p.nickname, t.name AS team_name
-      FROM public.portal_player_accounts pa
-      LEFT JOIN "${schema}"._player p ON p.id = pa.player_id AND p."deletedAt" IS NULL
-      LEFT JOIN "${schema}"._team t ON t.id = p."teamId" AND t."deletedAt" IS NULL
-      ORDER BY pa.created_at DESC
-    `),
-    pool.query(`SELECT id, name, "gameTitle", "teamStatus" FROM "${schema}"._team WHERE "deletedAt" IS NULL ORDER BY name ASC`),
-    pool.query(`
       SELECT id, label FROM core.role
       WHERE "isSystemSideEffect" = false AND label = ANY($1::text[]) AND "workspaceId" = $2
       ORDER BY label ASC
     `, [workspaceRoles, ws.id]),
-    pool.query(`SELECT workspace_member_id, team_id FROM public.portal_user_scopes`),
-    pool.query(`SELECT id, actor_email, actor_role, action, target_type, target_id, details, created_at FROM public.portal_audit_logs ORDER BY created_at DESC LIMIT 40`),
   ]);
+  const [summaryRes, requests, playerAccounts, teams, scopesRes, auditLogs] = batch;
 
   const scopesByMember = {};
   for (const row of scopesRes.rows) {

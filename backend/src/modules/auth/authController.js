@@ -240,9 +240,9 @@ async function handleRegister(req, res) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sendJson(res, 400, { error: 'Email không đúng định dạng.' });
   if (password.length < 8) return sendJson(res, 400, { error: 'Mật khẩu phải có ít nhất 8 ký tự.' });
 
-  const ws = await getWorkspaceMeta();
-  const schema = ws.databaseSchema;
   const isPlayer = requestedRole === ROLES.PLAYER;
+  const ws = await getWorkspaceMeta({ includeInvite: !isPlayer });
+  const schema = ws.databaseSchema;
   if (isPlayer && !nickname) return sendJson(res, 400, { error: 'Tuyển thủ vui lòng nhập Nickname (IGN).' });
   if (!isPlayer && !STAFF_ROLES.has(requestedRole)) return sendJson(res, 400, { error: 'Vai trò đăng ký không hợp lệ.' });
   if (!isPlayer && !ws.inviteHash) return sendJson(res, 500, { error: 'Workspace chưa bật Invite Link.' });
