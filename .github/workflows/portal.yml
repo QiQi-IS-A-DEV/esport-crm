@@ -15,6 +15,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      artifact_id: ${{ steps.package.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -46,6 +48,7 @@ jobs:
           docker save "esports-crm-portal:$GITHUB_SHA" | gzip -1 > portal.tar.gz
           sha256sum portal.tar.gz > portal.sha256
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        id: package
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/hq/aws-ha'
         with:
           name: portal-${{ github.sha }}
@@ -55,3 +58,29 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+  release:
+    name: Approve AWS rollout (includes initial Supabase migration)
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/hq/aws-ha'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment: aws-portal
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Send sealed CI artifact to the AWS release controller
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CERT: ${{ vars.PORTAL_RELEASE_CERT }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        shell: bash
+        run: |
+          printf '%s\n' "$CERT" > recipient.pem
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > portal.zip
+          openssl cms -encrypt -binary -aes-256-cbc -in portal.zip -outform DER -out portal.cms recipient.pem
+          gh release create "portal-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" portal.cms \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Portal ${GITHUB_SHA:0:8} · AWS candidate" \
+            --notes "Encrypted CI package for the AWS controller. Check the ALB and deployment journal for rollout status."

@@ -1,0 +1,11 @@
+[Unit]
+Description=Approved Portal releases from GitHub
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=60min
+ExecStart=/usr/bin/python3 -u /opt/esports-crm-cd/deploy.py

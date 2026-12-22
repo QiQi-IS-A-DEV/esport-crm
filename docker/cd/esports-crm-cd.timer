@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll for approved Portal releases
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=180s
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target
